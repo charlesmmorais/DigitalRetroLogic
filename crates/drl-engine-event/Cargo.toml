@@ -1,0 +1,13 @@
+[package]
+name = "drl-engine-event"
+description = "Event-driven DigitalRetroLogic engine with gate delays and timing checks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+drl-core.workspace = true
+
+[lints]
+workspace = true

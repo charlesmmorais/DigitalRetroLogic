@@ -1,0 +1,13 @@
+[package]
+name = "drl-parts"
+description = "DigitalRetroLogic parts library: primitives, 74xx TTL, 8080 family, memories, UARTs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+drl-core.workspace = true
+
+[lints]
+workspace = true

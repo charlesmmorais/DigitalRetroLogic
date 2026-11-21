@@ -1,0 +1,18 @@
+[package]
+name = "drl-app"
+description = "DigitalRetroLogic app: front panels, terminal, logic analyzer and editor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "digital-retro-logic"
+path = "src/main.rs"
+
+[dependencies]
+drl-core.workspace = true
+drl-machines.workspace = true
+
+[lints]
+workspace = true

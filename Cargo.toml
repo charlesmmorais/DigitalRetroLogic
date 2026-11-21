@@ -1,0 +1,33 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/charlesmmorais/DigitalRetroLogic"
+
+[workspace.dependencies]
+drl-core = { path = "crates/drl-core" }
+drl-engine-event = { path = "crates/drl-engine-event" }
+drl-engine-compiled = { path = "crates/drl-engine-compiled" }
+drl-engine-bitpar = { path = "crates/drl-engine-bitpar" }
+drl-parts = { path = "crates/drl-parts" }
+drl-machines = { path = "crates/drl-machines" }
+drl-format = { path = "crates/drl-format" }
+drl-import = { path = "crates/drl-import" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"

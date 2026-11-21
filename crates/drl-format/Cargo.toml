@@ -1,0 +1,13 @@
+[package]
+name = "drl-format"
+description = "The .drl text format, project storage and media loaders for DigitalRetroLogic"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+drl-core.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,19 @@
+[package]
+name = "drl-mcp"
+description = "MCP server that lets AI models design, test and run DigitalRetroLogic circuits and machines"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "drl-mcp"
+path = "src/main.rs"
+
+[dependencies]
+drl-core.workspace = true
+drl-format.workspace = true
+drl-machines.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,6 @@
+/target
+*.json.tmp
+*.old-*.exe
+# User-supplied ROMs, tapes and disk images (copyrighted; never committed)
+/media/
+*.vcd
