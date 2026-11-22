@@ -69,8 +69,29 @@ Every circuit tool takes `dialect`: `drl` (default) or `dbl`.
 
 The prompt `design_chip(goal)` walks the model through the workflow.
 
-Machine tools (`run_program`, `read_memory`, `compare_reference`, ...) come
-with the machines (roadmap phases 2–4).
+### Machines
+
+An Altair 8800 session is operated as a person would: through its front
+panel and its console. Tapes, loaders and programs come from the
+project's `media/` folder, by file name (never a path).
+
+| Tool | Does |
+| --- | --- |
+| `altair_start` | A new Altair (8080 at 2 MHz, 56 KiB RAM by default, 88-2SIO console at 10h/11h), stopped; returns its session id |
+| `altair_key_in` | Keys bytes (or an Intel HEX loader from `media/`) in with EXAMINE / DEPOSIT / DEPOSIT NEXT |
+| `altair_panel` | Sets the 16 address/data switches (A15-A8 are the sense switches) and operates STOP, RUN, SINGLE STEP, EXAMINE, EXAMINE NEXT, DEPOSIT, DEPOSIT NEXT, RESET |
+| `altair_load_tape` | Puts a paper tape from `media/` in the console's reader |
+| `altair_run` | Types at the console and runs (up to 120 s of 2 MHz time) until a text appears; returns what was printed |
+| `machine_state` | Lamps, switches, registers, counters |
+| `read_memory` | Hex dump (up to 4 KiB) |
+| `disassemble` | 8080 code, Intel mnemonics |
+| `machine_stop` | Closes a session (at most 4 open) |
+| `compare_reference` | A CP/M `.COM` program from `media/` on the pin-level 8080 and the instruction-set simulator side by side; reports the first difference |
+
+Booting 8K BASIC 3.2: `altair_start`, `altair_key_in` with `LDR8K32.HEX`,
+`altair_panel` with switches `0C00` and RUN, `altair_load_tape` with
+`8K BASIC Ver 3-2.tap`, then `altair_run` until `MEMORY SIZE?` and answer
+its questions.
 
 ## Updating the server
 

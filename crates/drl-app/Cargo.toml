@@ -1,6 +1,6 @@
 [package]
 name = "drl-app"
-description = "DigitalRetroLogic app: front panels, terminal, logic analyzer and editor"
+description = "DigitalRetroLogic app: the Altair 8800 front panel and terminal"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,8 +11,10 @@ name = "digital-retro-logic"
 path = "src/main.rs"
 
 [dependencies]
-drl-core.workspace = true
 drl-machines.workspace = true
+eframe = "0.37"
+egui = "0.37"
+rfd = "0.17.2"
 
 [lints]
 workspace = true

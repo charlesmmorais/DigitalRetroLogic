@@ -13,12 +13,51 @@ multi-phase clocks, real chips (74xx, 8080 family), and several levels of
 detail — transistor, gate, behavioral — interchangeable per chip and checked
 against each other.
 
-**Status:** phases 1–3 of the [roadmap](docs/DESIGN.md#13-roadmap) are
-done: the signal model, the compiled and bit-parallel engines, the `.drl`
-format, the `drl` command line, the `drl-mcp` server, an Intel 8080
-instruction-set simulator that passes the classic 8080 test programs, and
-the 8080, 8224 and 8228 at pin level. Next: the Altair 8800 (S-100 bus,
-cards, front panel, terminal), whose first milestone is Altair BASIC.
+**Status:** the first milestone is reached: an Altair 8800 boots Altair
+8K BASIC 3.2 from its front panel and paper tape, and BASIC answers at its
+terminal. Phases 1–4 of the [roadmap](docs/DESIGN.md#13-roadmap) are done:
+the signal model, compiled and bit-parallel engines, the `.drl` format, the
+`drl` command line, the `drl-mcp` server, the 8080 (instruction-set
+simulator passing CPUDIAG and 8080EXER, and pin level with the 8224 and
+8228), and the Altair at transaction level and at pin level. Next: the
+event-driven engine with gate delays, and the front panel in TTL.
+
+## Altair 8800
+
+![The Altair 8800 in DigitalRetroLogic running 8K BASIC 3.2](docs/altair.png)
+
+```bash
+cargo run --release -p drl-app
+```
+
+The window shows the front panel (status, address and data lamps; the 16
+address/data switches, A15-A8 doubling as sense switches; STOP/RUN,
+SINGLE STEP, EXAMINE, DEPOSIT, RESET) above the console terminal (click it
+to type). **Boot 8K BASIC** does what an owner did in 1975: keys the
+2SIO bootloader in at 0000h with EXAMINE and DEPOSIT NEXT, sets sense
+switches A11 and A10, presses RUN and puts the BASIC tape in the reader.
+Or do it by hand: **Key in loader (HEX)…**, set the switches, RUN,
+**Load paper tape…**.
+
+Altair BASIC is Microsoft's and is not included: put
+`8K BASIC Ver 3-2.tap` and the loader `LDR8K32.HEX` (from Mike Douglas's
+archive at [deramp.com](https://deramp.com/altair.html)) in
+`media/altair/` (ignored by git), or point `DRL_MEDIA` at their folder.
+Answer `MEMORY SIZE?` with RETURN: the machine has 56 KiB, because BASIC's
+memory probe wraps around a full 64 KiB and overwrites itself, as it did
+on real Altairs.
+
+Without the window:
+
+```bash
+drl altair "media/altair/8K BASIC Ver 3-2.tap" media/altair/LDR8K32.HEX
+```
+
+The MCP server operates the same machine (see [docs/MCP.md](docs/MCP.md)).
+At pin level, [examples/drl/altair.drl](examples/drl/altair.drl) builds the
+Altair from its chips on an S-100 bus (8224, 8080, 8212 on the CPU card; a
+RAM card; the 88-2SIO with two 6850s) and boots the same tape, in step with
+the transaction-level machine.
 
 ## Circuits as text (`.drl`)
 
@@ -58,6 +97,7 @@ programs against the reference model, also with its RAM clocked by `CLK`.
 | `drl chips`, `drl import <file>`, `drl export CHIP` | a project's chips (`-p PROJECT`) |
 | `drl new NAME`, `drl projects` | create and list projects |
 | `drl cpm <file.com>` | run a CP/M program on the 8080 simulator |
+| `drl altair <tape> <loader.hex>` | boot an Altair 8800 and use its console |
 
 ```bash
 cargo run -p drl-cli -- verify examples/drl/basics.drl ADD8 "S + 256*COUT == X + Y + CIN"
@@ -119,7 +159,7 @@ and skip files that are missing. They come from the `cpu_tests` folder of
 | `drl-import` | `.dbl` today; Yosys JSON, Logisim later |
 | `drl-cli` | `drl` command line |
 | `drl-mcp` | MCP server for AI models |
-| `drl-app` | egui app: front panels, terminal, logic analyzer, editor |
+| `drl-app` | egui app: the Altair's front panel and terminal |
 
 ## Build
 
