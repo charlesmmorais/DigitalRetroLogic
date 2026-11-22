@@ -1,0 +1,202 @@
+# 74LS TTL parts with their datasheet delays.
+#
+# Pins are named by function and gate number (A1, B1, Y1 ...), not by
+# package pin; power pins are left out. Delays are the typical tPLH / tPHL
+# of the Texas Instruments 74LS data sheets (VCC 5 V, 15 pF, 25 C), rounded
+# to the nanosecond; setup and hold times are the data sheets' minimums.
+# Inside a part, helper gates have zero delay so the part as a whole has
+# the delay of its datasheet path.
+
+# ---- Gates ----
+
+# Quadruple 2-input NAND.
+chip SN74LS00
+  in  A1, B1, A2, B2, A3, B3, A4, B4
+  out Y1, Y2, Y3, Y4
+  delay rise 9ns fall 10ns
+  Y1 = NAND(A1, B1)
+  Y2 = NAND(A2, B2)
+  Y3 = NAND(A3, B3)
+  Y4 = NAND(A4, B4)
+end
+
+# Quadruple 2-input NOR.
+chip SN74LS02
+  in  A1, B1, A2, B2, A3, B3, A4, B4
+  out Y1, Y2, Y3, Y4
+  delay rise 10ns fall 10ns
+  Y1 = NOR(A1, B1)
+  Y2 = NOR(A2, B2)
+  Y3 = NOR(A3, B3)
+  Y4 = NOR(A4, B4)
+end
+
+# Hex inverter.
+chip SN74LS04
+  in  A1, A2, A3, A4, A5, A6
+  out Y1, Y2, Y3, Y4, Y5, Y6
+  delay rise 9ns fall 10ns
+  Y1 = NOT(A1)
+  Y2 = NOT(A2)
+  Y3 = NOT(A3)
+  Y4 = NOT(A4)
+  Y5 = NOT(A5)
+  Y6 = NOT(A6)
+end
+
+# Quadruple 2-input AND.
+chip SN74LS08
+  in  A1, B1, A2, B2, A3, B3, A4, B4
+  out Y1, Y2, Y3, Y4
+  delay rise 8ns fall 10ns
+  Y1 = AND(A1, B1)
+  Y2 = AND(A2, B2)
+  Y3 = AND(A3, B3)
+  Y4 = AND(A4, B4)
+end
+
+# Triple 3-input NAND.
+chip SN74LS10
+  in  A1, B1, C1, A2, B2, C2, A3, B3, C3
+  out Y1, Y2, Y3
+  delay rise 9ns fall 10ns
+  Y1 = NAND(A1, B1, C1)
+  Y2 = NAND(A2, B2, C2)
+  Y3 = NAND(A3, B3, C3)
+end
+
+# Dual 4-input NAND.
+chip SN74LS20
+  in  A1, B1, C1, D1, A2, B2, C2, D2
+  out Y1, Y2
+  delay rise 9ns fall 10ns
+  Y1 = NAND(A1, B1, C1, D1)
+  Y2 = NAND(A2, B2, C2, D2)
+end
+
+# 8-input NAND.
+chip SN74LS30
+  in  A, B, C, D, E, F, G, H
+  out Y
+  delay rise 8ns fall 13ns
+  Y = NAND(A, B, C, D, E, F, G, H)
+end
+
+# Quadruple 2-input OR.
+chip SN74LS32
+  in  A1, B1, A2, B2, A3, B3, A4, B4
+  out Y1, Y2, Y3, Y4
+  delay rise 14ns fall 14ns
+  Y1 = OR(A1, B1)
+  Y2 = OR(A2, B2)
+  Y3 = OR(A3, B3)
+  Y4 = OR(A4, B4)
+end
+
+# Quadruple 2-input XOR.
+chip SN74LS86
+  in  A1, B1, A2, B2, A3, B3, A4, B4
+  out Y1, Y2, Y3, Y4
+  delay rise 12ns fall 10ns
+  Y1 = XOR(A1, B1)
+  Y2 = XOR(A2, B2)
+  Y3 = XOR(A3, B3)
+  Y4 = XOR(A4, B4)
+end
+
+# ---- Flip-flops and latches ----
+
+# Dual D flip-flop with preset and clear (rising edge).
+chip SN74LS74
+  in  D1, CLK1, PRE1_N, CLR1_N, D2, CLK2, PRE2_N, CLR2_N
+  out Q1, Q1_N, Q2, Q2_N
+  delay rise 13ns fall 25ns
+  f1 = DFFSR(D1, CLK1, PRE1_N, CLR1_N) with setup=20ns, hold=5ns
+  f2 = DFFSR(D2, CLK2, PRE2_N, CLR2_N) with setup=20ns, hold=5ns
+  Q1 = f1.Q
+  Q1_N = f1.QN
+  Q2 = f2.Q
+  Q2_N = f2.QN
+end
+
+# Quadruple D flip-flop with clear (rising edge).
+chip SN74LS175
+  in  D:4, CLK, CLR_N
+  out Q:4, Q_N:4
+  delay rise 20ns fall 21ns
+  f = DFFSR(D, CLK, 1, CLR_N) with setup=20ns, hold=5ns
+  Q = f.Q
+  Q_N = f.QN
+end
+
+# Octal transparent latch with three-state outputs.
+chip SN74LS373
+  in  D:8, LE, OE_N
+  out Q:8
+  l = LATCH(D, LE) with delay=12ns
+  oe = NOT(OE_N) with delay=0ns
+  Q = TRISTATE(l, oe) with delay=15ns
+end
+
+# Octal D flip-flop with three-state outputs (rising edge).
+chip SN74LS374
+  in  D:8, CLK, OE_N
+  out Q:8
+  f = DFF(D, CLK) with delay=17ns, setup=20ns
+  oe = NOT(OE_N) with delay=0ns
+  Q = TRISTATE(f, oe) with delay=15ns
+end
+
+# ---- Decoders, multiplexers, buffers ----
+
+# 3-to-8 line decoder: Y(n)_N low when C B A = n and enabled (G1 high, G2A_N and G2B_N low).
+chip SN74LS138
+  in  A, B, C, G1, G2A_N, G2B_N
+  out Y0_N, Y1_N, Y2_N, Y3_N, Y4_N, Y5_N, Y6_N, Y7_N
+  delay rise 13ns fall 27ns
+  en = AND(G1, NOT(G2A_N), NOT(G2B_N)) with delay=0ns
+  na = NOT(A) with delay=0ns
+  nb = NOT(B) with delay=0ns
+  nc = NOT(C) with delay=0ns
+  Y0_N = NAND(en, nc, nb, na)
+  Y1_N = NAND(en, nc, nb, A)
+  Y2_N = NAND(en, nc, B, na)
+  Y3_N = NAND(en, nc, B, A)
+  Y4_N = NAND(en, C, nb, na)
+  Y5_N = NAND(en, C, nb, A)
+  Y6_N = NAND(en, C, B, na)
+  Y7_N = NAND(en, C, B, A)
+end
+
+# Quadruple 2-to-1 multiplexer: Y = B when S is high, else A; 0 when G_N is high.
+chip SN74LS157
+  in  A:4, B:4, S, G_N
+  out Y:4
+  delay rise 9ns fall 9ns
+  m = MUX(S, A, B) with delay=0ns
+  g = NOT(G_N) with delay=0ns
+  Y = AND(m, {g, g, g, g})
+end
+
+# Octal buffer, two groups of four with three-state outputs (enable low).
+chip SN74LS244
+  in  A1:4, G1_N, A2:4, G2_N
+  out Y1:4, Y2:4
+  delay rise 12ns fall 12ns
+  e1 = NOT(G1_N) with delay=0ns
+  e2 = NOT(G2_N) with delay=0ns
+  Y1 = TRISTATE(A1, e1)
+  Y2 = TRISTATE(A2, e2)
+end
+
+# Hex buffer with three-state outputs: enables G1_N (A1-A4) and G2_N (A5-A6).
+chip SN74LS367
+  in  A:6, G1_N, G2_N
+  out Y:6
+  delay rise 12ns fall 12ns
+  e1 = NOT(G1_N) with delay=0ns
+  e2 = NOT(G2_N) with delay=0ns
+  lo = TRISTATE(A[3:0], e1)
+  hi = TRISTATE(A[5:4], e2)
+  Y = {hi, lo}
+end

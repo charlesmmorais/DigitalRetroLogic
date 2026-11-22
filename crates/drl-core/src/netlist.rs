@@ -121,6 +121,8 @@ pub enum Op {
 pub enum PartKind {
     /// `[D, CLK] -> [Q]`.
     Dff,
+    /// `[D, CLK, PRE_N, CLR_N] -> [Q, QN]`.
+    DffSr,
     /// `[D, LOAD, RESET, CLK] -> [Q]`.
     Reg,
     /// `[D, EN] -> [Q]`.
@@ -141,7 +143,7 @@ impl PartKind {
     /// Index of the input whose rising edge the part acts on.
     pub fn clock_input(self) -> Option<usize> {
         match self {
-            PartKind::Dff => Some(1),
+            PartKind::Dff | PartKind::DffSr => Some(1),
             PartKind::Reg => Some(3),
             PartKind::Ram | PartKind::Terminal => Some(4),
             PartKind::Latch | PartKind::Rom | PartKind::Clock | PartKind::Model(_) => None,
@@ -152,7 +154,7 @@ impl PartKind {
     /// have several clocks, and act on both edges).
     pub fn clock_inputs(self) -> &'static [usize] {
         match self {
-            PartKind::Dff => &[1],
+            PartKind::Dff | PartKind::DffSr => &[1],
             PartKind::Reg => &[3],
             PartKind::Ram | PartKind::Terminal => &[4],
             PartKind::Model(m) => m.clocks,
@@ -164,7 +166,7 @@ impl PartKind {
     pub fn is_combinational(self) -> bool {
         match self {
             PartKind::Model(m) => m.combinational,
-            k => matches!(k, PartKind::Latch | PartKind::Ram | PartKind::Rom),
+            k => matches!(k, PartKind::Latch | PartKind::Ram | PartKind::Rom | PartKind::DffSr),
         }
     }
 }
@@ -664,6 +666,7 @@ impl Flat {
             }
             Kind::Dff
             | Kind::Reg
+            | Kind::DffSr
             | Kind::Latch
             | Kind::Ram
             | Kind::Rom
@@ -673,6 +676,7 @@ impl Flat {
                 let kind = match b.spec.kind {
                     Kind::Dff => PartKind::Dff,
                     Kind::Reg => PartKind::Reg,
+                    Kind::DffSr => PartKind::DffSr,
                     Kind::Latch => PartKind::Latch,
                     Kind::Ram => PartKind::Ram,
                     Kind::Rom => PartKind::Rom,

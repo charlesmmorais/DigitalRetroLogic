@@ -969,7 +969,7 @@ fn display_ref(r: &SignalRef) -> String {
 
 /// True for built-ins that act on a clock edge (and can check setup and hold).
 fn clocked(k: Kind) -> bool {
-    matches!(k, Kind::Dff | Kind::Reg | Kind::Ram | Kind::Terminal)
+    matches!(k, Kind::Dff | Kind::DffSr | Kind::Reg | Kind::Ram | Kind::Terminal)
 }
 
 /// A duration: `10ns`, `9500ps`, `1us`, or a plain number of nanoseconds.

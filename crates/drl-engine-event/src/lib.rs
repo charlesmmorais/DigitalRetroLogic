@@ -621,7 +621,10 @@ impl EventSim {
                 if let (Some(part), Some(st)) = (self.nl.parts.get(p as usize), self.states.get_mut(p as usize)) {
                     behavior::commit_edges(part, st, &edges, &before);
                 }
-                self.part_state_outputs(p);
+                match self.part_op.get(p as usize).copied().flatten() {
+                    Some(op) => self.eval_op(op),
+                    None => self.part_state_outputs(p),
+                }
             }
             // Everything reading a changed net evaluates again.
             let mut ops: Vec<u32> = changed

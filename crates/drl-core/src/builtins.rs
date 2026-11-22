@@ -53,6 +53,8 @@ pub enum Kind {
     PullDown,
     /// Edge-triggered D flip-flop: `Q` takes `D` when `CLK` rises.
     Dff,
+    /// D flip-flop with asynchronous preset and clear (active low), and `QN`.
+    DffSr,
     /// Register: on a rising `CLK`, clears on `RESET`, else loads `D` if `LOAD`.
     Reg,
     /// Transparent latch: `Q` follows `D` while `EN` is 1.
@@ -270,6 +272,18 @@ pub static DRL: &[Spec] = &[
         default_addr: 0,
         fixed: false,
         doc: "edge-triggered flip-flop: Q takes D when CLK rises",
+    },
+    Spec {
+        name: "DFFSR",
+        aliases: &[],
+        kind: Kind::DffSr,
+        inputs: &[("D", W), ("CLK", ONE), ("PRE_N", ONE), ("CLR_N", ONE)],
+        outputs: &[("Q", W), ("QN", W)],
+        variadic: false,
+        default_width: 1,
+        default_addr: 0,
+        fixed: false,
+        doc: "D flip-flop with asynchronous preset and clear (active low): Q takes D when CLK rises; PRE_N low sets, CLR_N low clears at once (both low: Q and QN high, as a 74LS74)",
     },
     Spec {
         name: "REG",

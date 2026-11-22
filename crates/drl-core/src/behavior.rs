@@ -68,7 +68,7 @@ impl PartState {
     pub fn new(p: &Part, start: impl Fn(u32) -> Logic) -> PartState {
         let w = p.width;
         match p.kind {
-            PartKind::Dff | PartKind::Reg => PartState::Reg {
+            PartKind::Dff | PartKind::Reg | PartKind::DffSr => PartState::Reg {
                 q: start(w),
                 last: Logic::x(1),
             },
@@ -205,6 +205,22 @@ pub fn eval_part(p: &Part, st: &mut PartState, ins: &[Logic]) -> Vec<Logic> {
             Some(a) => mem.get(a as usize).copied().unwrap_or_else(|| Logic::x(width)),
             None => Logic::x(width),
         }],
+        (PartKind::DffSr, PartState::Reg { q, .. }) => {
+            let (pre, clr) = (input(2), input(3));
+            if pre.is_low() && clr.is_low() {
+                // Both asynchronous inputs active: Q and QN both high.
+                let ones = Logic::known(u64::MAX, width);
+                return vec![ones, ones];
+            }
+            if clr.is_low() {
+                *q = Logic::ZERO;
+            } else if pre.is_low() {
+                *q = Logic::known(u64::MAX, width);
+            } else if !clr.is_high() || !pre.is_high() {
+                *q = Logic::x(width);
+            }
+            vec![*q, q.not(width)]
+        }
         (PartKind::Rom, _) => vec![match input(0).value(p.addr) {
             Some(a) => Logic::known(p.data.get(a as usize).copied().unwrap_or(0), width),
             None => Logic::x(width),
@@ -222,6 +238,7 @@ pub fn eval_part(p: &Part, st: &mut PartState, ins: &[Logic]) -> Vec<Logic> {
 /// models), in pin order; `None` for parts whose outputs follow their inputs.
 pub fn state_outputs(p: &Part, st: &mut PartState, ins: &[Logic]) -> Option<Vec<Logic>> {
     match st {
+        PartState::Reg { .. } if p.kind == PartKind::DffSr => None,
         PartState::Reg { q, .. } => Some(vec![*q]),
         PartState::Clock { high, .. } => Some(vec![Logic::bit(*high)]),
         PartState::Terminal { keys, .. } => Some(vec![
@@ -276,6 +293,12 @@ pub fn commit_edges(p: &Part, st: &mut PartState, edges: &[(usize, bool)], at_ed
         }
         _ if edges.is_empty() => {}
         (PartKind::Dff, PartState::Reg { q, .. }) => *q = at(0).as_input().masked(w),
+        (PartKind::DffSr, PartState::Reg { q, .. }) => {
+            // The clock acts only while preset and clear are inactive.
+            if at(2).is_high() && at(3).is_high() {
+                *q = at(0).as_input().masked(w);
+            }
+        }
         (PartKind::Reg, PartState::Reg { q, .. }) => {
             let (d, load, reset) = (at(0).as_input().masked(w), at(1), at(2));
             if reset.is_high() {
