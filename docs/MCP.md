@@ -53,6 +53,7 @@ none. `--projects-dir` changes where projects are looked up (default:
 | `truth_table` | Every input combination and the outputs (up to 9 input bits) |
 | `verify_circuit` | A rule such as `S + 256*COUT == X + Y + CIN` for every input combination (up to 22 input bits; gate-only chips run 64 combinations per pass) |
 | `test_circuit` | Input/expected-output cases in order on one simulation; with `clock`, each case is whole clock cycles (`repeat` for many). Reports bus conflicts |
+| `capture_waveform` | Logic analyzer: runs a chip with its clocks for a while (event engine with delays, or compiled), records probes around a trigger, returns the changes, setup/hold violations and bus conflicts; can save a VCD into the project's `traces/` |
 | `save_circuit` | Writes the source to `Circuits/<file>.drl` (or `.dbl`); its chips join the project |
 | `get_chip` | A project chip's source, or a built-in's signature |
 | `delete_chip` | Removes a chip from its file (refused while other chips use it) |
@@ -64,6 +65,7 @@ Every circuit tool takes `dialect`: `drl` (default) or `dbl`.
 | --- | --- |
 | `drl://docs/format` | The [format reference](DRL-FORMAT.md) |
 | `drl://docs/design` | The [design document](DESIGN.md) |
+| `drl://library/ttl74` | 74LS parts with data sheet delays |
 | `drl://examples/basics` | `.drl` examples: adders, wired-AND, three-state bus, counter, RAM next to a register |
 | `drl://examples/dbl/gates`, `drl://examples/dbl/b8` | DBL examples (`dialect: dbl`) |
 

@@ -11,6 +11,9 @@ name = "digital-retro-logic"
 path = "src/main.rs"
 
 [dependencies]
+drl-core.workspace = true
+drl-engine-event.workspace = true
+drl-format.workspace = true
 drl-machines.workspace = true
 eframe = "0.37"
 egui = "0.37"

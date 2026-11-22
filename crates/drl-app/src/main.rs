@@ -10,6 +10,7 @@ mod app;
 mod panel;
 mod screenshot;
 mod terminal;
+mod waveform;
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {

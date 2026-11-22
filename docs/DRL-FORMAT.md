@@ -126,6 +126,7 @@ arguments. Other pins are 1 bit.
 | `OC` | `IN:W` | `OUT:W` | open collector: drives 0 where `IN` is 0, `z` where it is 1 |
 | `PULLUP`, `PULLDOWN` | — | `OUT:W` | a weak 1 / 0 (`with width=n`) |
 | `DFF` | `D:W`, `CLK` | `Q:W` | `Q` takes `D` when `CLK` rises |
+| `DFFSR` | `D:W`, `CLK`, `PRE_N`, `CLR_N` | `Q:W`, `QN:W` | as `DFF`, with asynchronous preset and clear (active low; both low: `Q` and `QN` high) |
 | `REG` | `D:W`, `LOAD`, `RESET`, `CLK` | `Q:W` | when `CLK` rises: 0 if `RESET`, else `D` if `LOAD` |
 | `LATCH` | `D:W`, `EN` | `Q:W` | follows `D` while `EN` is 1 |
 | `RAM` | `ADDRESS:A`, `DATA:W`, `WRITE`, `RESET`, `CLOCK` | `OUT:W` | `2^A` words (A up to 20); `OUT` shows the addressed word; when `CLOCK` rises: clears on `RESET`, else writes `DATA` on `WRITE` |
@@ -146,6 +147,35 @@ Real chips, written in Rust (their pins are fixed):
 A complete system: [`examples/drl/i8080_system.drl`](../examples/drl/i8080_system.drl).
 Run a `CLOCK` or an `I8224` with simulated time (the engines' `run_for`);
 `test_circuit` does not advance time.
+
+### Delays and timing
+
+Parts can have propagation delays, used by the event-driven engine (the
+compiled engine and the bit-parallel one ignore them):
+
+```text
+chip SN74LS00
+  in  A1, B1
+  out Y1
+  delay rise 9ns fall 10ns        # every built-in placed here: tPLH, tPHL
+  Y1 = NAND(A1, B1)
+end
+
+n = NOT(A) with delay=10ns        # one instance (also rise=, fall=)
+q = DFF(D, CLK) with delay=13ns, setup=20ns, hold=5ns
+```
+
+Delays are *inertial*, as in real gates: a pulse shorter than the delay
+does not get through. On a clocked part (`DFF`, `DFFSR`, `REG`, `RAM`,
+`TERMINAL`) `delay` is clock-to-output, and `setup` / `hold` are checked:
+the event engine reports every data input that changed less than `setup`
+before a clock edge, or less than `hold` after it. A RAM's or ROM's
+`delay` is its access time. Times are `ps`, `ns`, `us` or `ms` (a plain
+number is nanoseconds). `with` options go at the end of a statement, not
+inside an argument: name the part first (`n = NOT(A) with delay=10ns`).
+
+[`library/ttl74.drl`](../library/ttl74.drl) has 74LS parts (gates, the
+74, 175, 373, 374, 138, 157, 244, 367) with their data sheet delays.
 
 ### Several drivers on one wire
 
@@ -213,6 +243,7 @@ More in [`examples/drl/basics.drl`](../examples/drl/basics.drl).
 | All input combinations | `truth_table` | `drl table adder.drl FULL_ADD` |
 | A rule for every combination | `verify_circuit` | `drl verify adder.drl ADD8 "S + 256*COUT == X + Y + CIN"` |
 | Chosen cases, sequential chips | `test_circuit` | — |
+| Waveforms, timing checks | `capture_waveform` | `drl trace adder.drl CHIP probes=A,B time=10us` |
 | Save into the project | `save_circuit` | `drl import adder.drl -p MyProject` |
 | A project chip as text | `get_chip` | `drl export FULL_ADD -p MyProject` |
 | Projects | `list_projects`, `create_project` | `drl projects`, `drl new MyProject` |

@@ -13,14 +13,13 @@ multi-phase clocks, real chips (74xx, 8080 family), and several levels of
 detail — transistor, gate, behavioral — interchangeable per chip and checked
 against each other.
 
-**Status:** the first milestone is reached: an Altair 8800 boots Altair
-8K BASIC 3.2 from its front panel and paper tape, and BASIC answers at its
-terminal. Phases 1–4 of the [roadmap](docs/DESIGN.md#13-roadmap) are done:
-the signal model, compiled and bit-parallel engines, the `.drl` format, the
-`drl` command line, the `drl-mcp` server, the 8080 (instruction-set
-simulator passing CPUDIAG and 8080EXER, and pin level with the 8224 and
-8228), and the Altair at transaction level and at pin level. Next: the
-event-driven engine with gate delays, and the front panel in TTL.
+**Status:** phases 1–5 of the [roadmap](docs/DESIGN.md#13-roadmap) are
+done. An Altair 8800 boots Altair 8K BASIC 3.2 from its front panel and
+paper tape, at transaction level (real time and faster) and at pin level on
+an S-100 bus, where its front panel is built from 74LS TTL parts. An
+event-driven engine runs it with data sheet gate delays and checks setup
+and hold times; a logic analyzer records waveforms into VCD. Next: Verilog
+(Yosys) and Logisim import, and a gate-level 8080.
 
 ## Altair 8800
 
@@ -98,6 +97,7 @@ programs against the reference model, also with its RAM clocked by `CLK`.
 | `drl new NAME`, `drl projects` | create and list projects |
 | `drl cpm <file.com>` | run a CP/M program on the 8080 simulator |
 | `drl altair <tape> <loader.hex>` | boot an Altair 8800 and use its console |
+| `drl trace <file> CHIP probes=... time=...` | logic analyzer: record probes, write a VCD, report timing problems |
 
 ```bash
 cargo run -p drl-cli -- verify examples/drl/basics.drl ADD8 "S + 256*COUT == X + Y + CIN"
@@ -110,6 +110,28 @@ Projects live in `Documents/DigitalRetroLogic/Projects` (Windows) or
 
 `drl-mcp` lets an AI model design, check, test and save circuits, with the
 tools of DBL's `dbl-mcp`. Setup: [docs/MCP.md](docs/MCP.md).
+
+## Timing and the logic analyzer
+
+Parts can have delays (`delay rise 9ns fall 10ns`, `with delay=13ns,
+setup=20ns, hold=5ns`); [`library/ttl74.drl`](library/ttl74.drl) has 74LS
+parts with their data sheet values. The event-driven engine runs them with
+inertial delays, checks setup and hold times at every clock edge, and keeps
+bus conflicts with their durations.
+
+![EXAMINE 0100h on the Altair's TTL front panel, in the app's logic analyzer](docs/analyzer.png)
+
+The logic analyzer records probes around a trigger and writes VCD files
+(GTKWave, Surfer):
+
+```bash
+drl trace examples/drl/i8080_system.drl I8080_SYSTEM probes=clk.PHI1,clk.PHI2,SYNC,A set=RESIN_N:1 time=20us trigger=SYNC:rise
+```
+
+In the app, the **Logic analyzer** tab captures an EXAMINE on the Altair's
+74LS front panel with every gate delay (above: the panel turns the memory
+off and puts C3h, 00h, 01h on the data bus for the CPU's JMP 0100h). The
+MCP tool `capture_waveform` does the same for any circuit.
 
 ## Intel 8080
 
@@ -149,7 +171,7 @@ and skip files that are missing. They come from the `cpu_tests` folder of
 | Crate | Role |
 | --- | --- |
 | `drl-core` | Signal model, part interface and views, design hierarchy, netlist IR |
-| `drl-engine-event` | Event-driven engine with delays and timing checks |
+| `drl-engine-event` | Event-driven engine with inertial delays, setup/hold checks, conflicts |
 | `drl-engine-compiled` | Edge-ordered zero-delay compiled netlist (DBL's engine, generalised) |
 | `drl-engine-bitpar` | 64-vector bit-parallel engine for verification |
 | `drl-check` | Truth tables, rule verification, test cases |

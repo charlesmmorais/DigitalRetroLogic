@@ -768,7 +768,7 @@ impl<'a> Ctx<'a> {
                         "period is a time such as 500ns, 1us, 2ms or a frequency such as 2MHz",
                     )),
                 },
-                ("delay" | "rise" | "fall", v) if !matches!(spec.kind, Kind::Model(_)) => match duration_ps(v) {
+                ("delay" | "rise" | "fall", v) => match duration_ps(v) {
                     Some(t) => {
                         let mut d = o.delay.unwrap_or_default();
                         match name.as_str() {

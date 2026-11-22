@@ -975,6 +975,14 @@ fn example_basics() -> String {
     BASICS.to_string()
 }
 
+/// 74LS TTL parts (gates, flip-flops, latches, decoders, multiplexers,
+/// buffers) with the typical delays and setup/hold times of their data
+/// sheets. Save it into a project to use the parts.
+#[resource("drl://library/ttl74", mime_type = "text/plain")]
+fn library_ttl74() -> String {
+    include_str!("../../../library/ttl74.drl").to_string()
+}
+
 /// DigitalBinaryLogic's gates from NAND (a `.dbl` file: use dialect `dbl`).
 #[resource("drl://examples/dbl/gates", mime_type = "text/plain")]
 fn example_dbl_gates() -> String {
@@ -1041,6 +1049,7 @@ pub fn builder(ws: Workspace) -> ServerBuilder {
         .resource::<format_reference>()
         .resource::<design_reference>()
         .resource::<example_basics>()
+        .resource::<library_ttl74>()
         .resource::<example_dbl_gates>()
         .resource::<example_dbl_b8>()
         .prompt::<design_chip>()

@@ -543,8 +543,14 @@ impl EventSim {
                     let Some(part) = self.nl.parts.get(p as usize) else {
                         continue;
                     };
+                    let held = part.kind == PartKind::DffSr
+                        && !part
+                            .inputs
+                            .get(2..4)
+                            .is_some_and(|pc| pc.iter().all(|&n| get(&self.nets, n).is_high()));
                     if let Some(edge) = self.last_edge.get(p as usize).copied().flatten()
                         && now - edge < u64::from(part.hold_ps)
+                        && !held
                     {
                         let input = part.inputs.iter().position(|&x| x == n).unwrap_or(0);
                         let v = Violation {
@@ -586,8 +592,12 @@ impl EventSim {
             }
             for (p, edges, before) in fired {
                 if let Some(part) = self.nl.parts.get(p as usize) {
-                    // Setup: data must have been still since `setup` before the edge.
-                    if part.setup_ps > 0 && edges.iter().any(|&(_, rising)| rising) {
+                    // Setup: data must have been still since `setup` before the
+                    // edge. A flip-flop held by its preset or clear ignores the
+                    // clock, so there is nothing to check.
+                    let held = part.kind == PartKind::DffSr
+                        && !(before.get(2).is_some_and(|v| v.is_high()) && before.get(3).is_some_and(|v| v.is_high()));
+                    if part.setup_ps > 0 && !held && edges.iter().any(|&(_, rising)| rising) {
                         let clocks = part.kind.clock_inputs();
                         let mut bad = Vec::new();
                         for (k, &n) in part.inputs.iter().enumerate() {

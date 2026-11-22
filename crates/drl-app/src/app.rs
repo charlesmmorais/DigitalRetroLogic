@@ -11,6 +11,14 @@ use drl_machines::altair::{Altair, CLOCK_HZ, Switch, hex_image};
 use crate::panel;
 use crate::screenshot::Screenshot;
 use crate::terminal::{COLS, ROWS, Terminal};
+use crate::waveform::WaveView;
+
+/// What the window shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum View {
+    Altair,
+    Analyzer,
+}
 
 /// Files for "Boot 8K BASIC", looked up in the media folder.
 pub const BASIC_TAPE: &str = "8K BASIC Ver 3-2.tap";
@@ -31,6 +39,9 @@ pub struct AltairApp {
     script: VecDeque<Vec<u8>>,
     quiet_frames: u32,
     screenshot: Option<Screenshot>,
+    view: View,
+    wave: Option<WaveView>,
+    wave_report: String,
 }
 
 /// Where media files are looked for: `DRL_MEDIA`, else `media/altair`.
@@ -56,7 +67,14 @@ impl AltairApp {
             script: VecDeque::new(),
             quiet_frames: 0,
             screenshot: Screenshot::from_env(),
+            view: View::Altair,
+            wave: None,
+            wave_report: String::new(),
         };
+        if std::env::var("DRL_DEMO").is_ok_and(|v| v == "analyzer") {
+            app.view = View::Analyzer;
+            app.capture_examine();
+        }
         if std::env::var("DRL_DEMO").is_ok_and(|v| v == "basic") {
             app.boot_basic();
             app.full_speed = true;
@@ -274,6 +292,140 @@ impl AltairApp {
     }
 }
 
+/// The TTL Altair (`examples/drl/altair.drl` on `library/ttl74.drl`).
+const TTL_LIBRARY: &str = include_str!("../../../library/ttl74.drl");
+const ALTAIR_DRL: &str = include_str!("../../../examples/drl/altair.drl");
+/// One 8224 clock period, picoseconds.
+const PERIOD: u64 = 499_995;
+
+impl AltairApp {
+    /// Powers up the pin-level Altair with its 74LS front panel on the
+    /// event-driven engine and records an EXAMINE 0100h.
+    fn capture_examine(&mut self) {
+        use drl_core::trace::Recorder;
+        use drl_core::{Library, Logic, flatten};
+        use drl_engine_event::{EventSim, Options};
+        use drl_format::{Dialect, Unit, compile_units};
+
+        let units = [
+            Unit {
+                dialect: Dialect::Drl,
+                text: TTL_LIBRARY,
+            },
+            Unit {
+                dialect: Dialect::Drl,
+                text: ALTAIR_DRL,
+            },
+        ];
+        let mut lib = Library::new();
+        for r in compile_units(&units, &Library::new()) {
+            if let Some(e) = r.errors.first() {
+                self.wave_report = format!("cannot compile the Altair: {e}");
+                return;
+            }
+            for c in r.chips {
+                lib.insert(c);
+            }
+        }
+        let Some(top) = lib.get("ALTAIR_TTL").cloned() else {
+            return;
+        };
+        let nl = match flatten(&lib, &top) {
+            Ok(nl) => nl,
+            Err(e) => {
+                self.wave_report = e.to_string();
+                return;
+            }
+        };
+        let mut sim = EventSim::new(nl, Options::default());
+        // RAM powers up unknown; show it cleared.
+        sim.load_memory("mem.m", 0, &vec![0; 56 * 1024]);
+        let set = |sim: &mut EventSim, name: &str, v: u64, w: u32| {
+            if let Some(i) = sim.input_index(name) {
+                sim.set_input(i, Logic::known(v, w));
+            }
+        };
+        set(&mut sim, "POC_N", 0, 1);
+        for n in [
+            "RUN_SW", "STOP_SW", "STEP_SW", "EXAM_SW", "EXNX_SW", "DEP_SW", "DPNX_SW", "RESET_SW",
+        ] {
+            set(&mut sim, n, 0, 1);
+        }
+        set(&mut sim, "SW", 0, 16);
+        let skew = sim.time_ps() % PERIOD;
+        sim.run_for(PERIOD - skew);
+        sim.run_for(4 * PERIOD);
+        set(&mut sim, "POC_N", 1, 1);
+        sim.run_for(40 * PERIOD);
+        let probes = [
+            "cpu.PHI2",
+            "cpu.PSYNC",
+            "A",
+            "DI",
+            "cpu.PDBIN",
+            "cpu.PWAIT",
+            "cpu.SM1",
+            "panel.PRDY",
+            "panel.PHANTOM_N",
+            "panel.ff_st.Q1",
+            "panel.ff_st.Q2",
+            "panel.ff_go.Q1",
+        ];
+        let rec = match Recorder::new(sim.netlist(), &probes, 200_000) {
+            Ok(r) => r,
+            Err(e) => {
+                self.wave_report = e;
+                return;
+            }
+        };
+        sim.attach_trace(rec);
+        set(&mut sim, "SW", 0x0100, 16);
+        set(&mut sim, "EXAM_SW", 1, 1);
+        sim.run_for(4 * PERIOD);
+        set(&mut sim, "EXAM_SW", 0, 1);
+        sim.run_for(16 * PERIOD);
+        let end = sim.time_ps();
+        self.wave_report = format!(
+            "EXAMINE 0100h on the 74LS front panel, event engine with datasheet delays: {} events, {} setup/hold violations, {} bus conflicts. \
+             ff_st.Q1/Q2 is the jam state (01 opcode C3h, 10 low byte, 11 high byte). Wheel: zoom, drag: pan, double-click: all.",
+            sim.events(),
+            sim.violation_count(),
+            sim.conflict_count()
+        );
+        if let Some(rec) = sim.take_trace() {
+            self.wave = Some(WaveView::new(rec, end));
+        }
+    }
+
+    fn analyzer(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            if ui.button("Capture EXAMINE on the TTL panel").clicked() {
+                self.capture_examine();
+            }
+            if let Some(w) = &self.wave
+                && ui.button("Save VCD…").clicked()
+                && let Some(path) = rfd::FileDialog::new()
+                    .add_filter("VCD", &["vcd"])
+                    .set_file_name("altair.vcd")
+                    .save_file()
+            {
+                self.wave_report = match std::fs::write(&path, w.recorder().to_vcd()) {
+                    Ok(()) => format!("saved {}", path.display()),
+                    Err(e) => format!("cannot save: {e}"),
+                };
+            }
+        });
+        ui.label(RichText::new(&self.wave_report).weak());
+        ui.add_space(6.0);
+        match self.wave.as_mut() {
+            Some(w) => w.show(ui),
+            None => {
+                ui.label("No capture yet.");
+            }
+        }
+    }
+}
+
 impl eframe::App for AltairApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         if let Some(shot) = self.screenshot.as_mut() {
@@ -281,11 +433,21 @@ impl eframe::App for AltairApp {
         }
         self.run_machine();
         egui::CentralPanel::default().show(ui, |ui| {
-            self.top_bar(ui);
-            ui.add_space(6.0);
-            panel::show(ui, &mut self.m);
-            ui.add_space(8.0);
-            self.terminal(ui);
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut self.view, View::Altair, "Altair 8800");
+                ui.selectable_value(&mut self.view, View::Analyzer, "Logic analyzer");
+            });
+            ui.separator();
+            match self.view {
+                View::Altair => {
+                    self.top_bar(ui);
+                    ui.add_space(6.0);
+                    panel::show(ui, &mut self.m);
+                    ui.add_space(8.0);
+                    self.terminal(ui);
+                }
+                View::Analyzer => self.analyzer(ui),
+            }
         });
         ui.ctx().request_repaint();
     }

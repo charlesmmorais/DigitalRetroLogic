@@ -14,8 +14,8 @@
 //! The front panel works as the real one does: EXAMINE puts a `JMP` with
 //! the switches' address on the data bus for the CPU to execute,
 //! EXAMINE NEXT a `NOP`, and DEPOSIT writes the low eight switches to the
-//! address on the lamps. Simplification: SINGLE STEP runs one instruction
-//! (the real switch runs one machine cycle).
+//! address on the lamps. SINGLE STEP runs one instruction, as the
+//! Altair manual describes it (the CPU waits only in M1 cycles).
 
 use drl_parts::i8080::{Bus, Cpu};
 use drl_parts::i8080_pins::Cycle;

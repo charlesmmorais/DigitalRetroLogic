@@ -3,22 +3,26 @@
 # S-100 lines used (Altair names; _N = active low):
 #   A:16            address
 #   DO:8, DI:8      data out of the CPU, data into the CPU (separate buses)
-#   PSYNC PDBIN PWR_N PWAIT PHLDA PINTE    CPU control
+#   PSYNC PDBIN PWR_N PWAIT PHLDA PINTE PRDY    CPU control
 #   SMEMR SINP SM1 SOUT SHLTA SSTACK SWO_N SINTA   latched status
-#   MWRITE          memory write, made on the front panel from SOUT and PWR_N
+#   MWRITE          memory write, made on the front panel
+#   PHANTOM_N       turns the memory off while the panel drives DI
 #
 # Several cards drive DI through three-state buffers; pull-ups make an
-# undriven DI read FFh. The front panel here gives MWRITE and the sense
-# switches (IN 0FFh); its EXAMINE/DEPOSIT logic is not modelled at pin level.
+# undriven DI read FFh. ALTAIR_TTL has the front panel built from 74LS
+# parts (library/ttl74.drl, compile it first); ALTAIR_PINS has only the
+# panel's MWRITE and sense switches, for loading memory directly.
 
-# 8800 CPU board: 8224 clock, 8080A, 8212 status latch.
+# 8800 CPU board: 8224 clock, 8080A, 8212 status latch. The 8080's outputs
+# change 110 ns after the clock edge (datasheet tDC/tDA, typical), which the
+# event-driven engine uses; the compiled engine ignores delays.
 chip ALTAIR_CPU
   in  DI:8, PRDY, XRDY, PINT_N, PHOLD_N, RESIN_N
   out A:16, DO:8, PSYNC, PDBIN, PWR_N, PWAIT, PHLDA, PINTE
-  out SMEMR, SINP, SM1, SOUT, SHLTA, SSTACK, SWO_N, SINTA
+  out SMEMR, SINP, SM1, SOUT, SHLTA, SSTACK, SWO_N, SINTA, PHI1, PHI2
 
   clk = I8224(cpu.SYNC, RESIN_N, AND(PRDY, XRDY))
-  cpu = I8080(clk.PHI1, clk.PHI2, clk.RESET, clk.READY, NOT(PHOLD_N), NOT(PINT_N), DI)
+  cpu = I8080(clk.PHI1, clk.PHI2, clk.RESET, clk.READY, NOT(PHOLD_N), NOT(PINT_N), DI) with delay=110ns
 
   # The 8212 holds the status byte from the strobe to the next one.
   status = LATCH(cpu.DOUT, NOT(clk.STSTB_N))
@@ -39,16 +43,18 @@ chip ALTAIR_CPU
   SSTACK = status[2]
   SWO_N = status[1]
   SINTA = status[0]
+  PHI1 = clk.PHI1
+  PHI2 = clk.PHI2
 end
 
 # 56 KiB of RAM from 0000h to DFFFh.
 chip MEM56K
-  in  A:16, DO:8, SMEMR, PDBIN, MWRITE
+  in  A:16, DO:8, SMEMR, PDBIN, MWRITE, PHANTOM_N
   out DI:8
   sel = NAND(A[15], A[14], A[13])
   # Writes as MWRITE ends, with address and data still on the bus.
   m = RAM(A, DO, sel, 0, NOT(MWRITE))
-  DI = TRISTATE(m, AND(sel, SMEMR, PDBIN))
+  DI = TRISTATE(m, AND(sel, SMEMR, PDBIN, PHANTOM_N))
 end
 
 # 88-2SIO: two 6850 ACIAs at 10h-13h (port A at 10h/11h is the console).
@@ -64,18 +70,17 @@ chip SIO2
   wire b.DOUT -> DI
 end
 
-# The machine: CPU, memory and serial cards on the bus, and the front
-# panel's MWRITE and sense switches.
+# The machine without the panel logic: memory is loaded directly.
 chip ALTAIR_PINS
   in  SENSE:8, RESIN_N
   out DI:8, A:16, DO:8, PSYNC, PDBIN, SM1, PWAIT
 
   cpu = ALTAIR_CPU(DI, 1, 1, 1, 1, RESIN_N)
   mwrite = AND(NOT(cpu.SOUT), NOT(cpu.PWR_N))
-  mem = MEM56K(cpu.A, cpu.DO, cpu.SMEMR, cpu.PDBIN, mwrite)
+  mem = MEM56K(cpu.A, cpu.DO, cpu.SMEMR, cpu.PDBIN, mwrite, 1)
   sio = SIO2(cpu.A, cpu.DO, cpu.SINP, cpu.SOUT, cpu.PDBIN, cpu.PWR_N)
 
-  # Front panel: the sense switches answer IN 0FFh.
+  # The sense switches answer IN 0FFh.
   port_ff = AND(cpu.A[7], cpu.A[6], cpu.A[5], cpu.A[4], cpu.A[3], cpu.A[2], cpu.A[1], cpu.A[0])
   sense = TRISTATE(SENSE, AND(cpu.SINP, cpu.PDBIN, port_ff))
   up = PULLUP() with width=8
@@ -91,4 +96,189 @@ chip ALTAIR_PINS
   PDBIN = cpu.PDBIN
   SM1 = cpu.SM1
   PWAIT = cpu.PWAIT
+end
+
+# ---- The front panel in 74LS TTL ----
+
+# Four rising edges as one-clock pulses: two 74LS175 (sampled, then
+# delayed a clock) and a 74LS08 (P = sampled AND NOT delayed).
+chip EDGE4
+  in  D:4, CLK, CLR_N
+  out P:4
+  a = SN74LS175(D, CLK, CLR_N)
+  b = SN74LS175(a.Q, CLK, CLR_N)
+  g = SN74LS08(a.Q[0], b.Q_N[0], a.Q[1], b.Q_N[1], a.Q[2], b.Q_N[2], a.Q[3], b.Q_N[3])
+  P = {g.Y4, g.Y3, g.Y2, g.Y1}
+end
+
+# The control logic of the Altair's front panel, built to the behaviour
+# its manual describes (not a copy of the MITS schematic):
+#
+#   STOP / RUN      a RUN flip-flop; stopped, PRDY = GO OR NOT(M1): the
+#                   CPU waits in the next M1 cycle, between instructions.
+#                   The 8224 samples PRDY as phi2 ends in T1, before the
+#                   status latch has the new cycle's M1 bit, so during SYNC
+#                   M1 is read from the status byte on DO (bit 5)
+#   SINGLE STEP     lets one M1 cycle go (GO, held until the CPU leaves
+#                   its wait state): one instruction
+#   EXAMINE         turns the memory off (PHANTOM_N) and puts JMP (C3h),
+#                   A7-A0 and A15-A8 on DI for the three cycles of a JMP
+#   EXAMINE NEXT    puts NOP (00h) on DI for one instruction
+#   DEPOSIT         puts A7-A0 on DO and pulses MWRITE at the address shown
+#   DEPOSIT NEXT    EXAMINE NEXT, then DEPOSIT
+#   RESET           RESIN_N to the 8224
+#   sense switches  A15-A8 on DI for IN 0FFh
+#
+# Every flip-flop is clocked by PHI2 and cleared by POC_N (power-on clear).
+# The jam sequence is a 2-bit state ST1:ST0 (01 opcode, 10 low byte, 11
+# high byte) that moves on at each SYNC. The panel drives DI one clock
+# after the memory turns off, and lets it go one clock before the memory
+# comes back, so they never drive DI together.
+chip FRONT_PANEL
+  in  SW:16, RUN_SW, STOP_SW, STEP_SW, EXAM_SW, EXNX_SW, DEP_SW, DPNX_SW, RESET_SW, POC_N
+  in  PHI2, PSYNC, PWAIT, SM1, SINP, SOUT, PDBIN, PWR_N, A:16, DOB:8
+  out DI:8, DO:8, PRDY, PHANTOM_N, MWRITE, RESIN_N, RUNNING
+
+  # Switch presses as pulses.
+  e1 = EDGE4({EXAM_SW, STEP_SW, STOP_SW, RUN_SW}, PHI2, POC_N)
+  e2 = EDGE4({0:1, DPNX_SW, DEP_SW, EXNX_SW}, PHI2, POC_N)
+  run_p = e1.P[0]
+  stop_p = e1.P[1]
+  step_p = e1.P[2]
+  exam_p = e1.P[3]
+  exnx_p = e2.P[0]
+  dep_p = e2.P[1]
+  dpnx_p = e2.P[2]
+
+  # Flip-flops (74LS74 x 6).
+  # PWAIT changes 110 ns after phi1; registered once so the logic after it
+  # meets the 20 ns setup time of the flip-flops at the next phi2.
+  ff_run = SN74LS74(or_b.Y2, PHI2, 1, POC_N, PWAIT, PHI2, 1, POC_N)
+  ff_st = SN74LS74(m2.Y[1], PHI2, 1, POC_N, m2.Y[0], PHI2, 1, POC_N)
+  ff_nop = SN74LS74(m2.Y[2], PHI2, 1, POC_N, start, PHI2, 1, POC_N)
+  ff_go = SN74LS74(or_b.Y4, PHI2, 1, POC_N, jam, PHI2, 1, POC_N)
+  ff_w = SN74LS74(or_b.Y1, PHI2, 1, POC_N, ff_w.Q1, PHI2, 1, POC_N)
+  ff_x = SN74LS74(or_c.Y1, PHI2, 1, POC_N, PSYNC, PHI2, 1, POC_N)
+  RUN = ff_run.Q1
+  RUN_N = ff_run.Q1_N
+  PW_D = ff_run.Q2
+  ST1 = ff_st.Q1
+  ST1_N = ff_st.Q1_N
+  ST0 = ff_st.Q2
+  ST0_N = ff_st.Q2_N
+  NOP = ff_nop.Q1
+  NOP_N = ff_nop.Q1_N
+  START_D = ff_nop.Q2
+  GO = ff_go.Q1
+  JAM_D = ff_go.Q2
+  W1 = ff_w.Q1
+  W2 = ff_w.Q2
+  PEND = ff_x.Q1
+  SY_N = ff_x.Q2_N
+
+  # AND gates (74LS08 x 4).
+  and_a = SN74LS08(PW_D, SM1, RUN_N, and_a.Y1, act, busy_n, exam_any, ready_act)
+  and_b = SN74LS08(step_p, ready_act, PEND, ready_act, dep_p, ready_act, RUN, stop_n)
+  and_c = SN74LS08(ST1, ST0_N, GO, PWAIT, dpnx_p, ready_act, PEND, dfire_n)
+  and_d = SN74LS08(PSYNC, SY_N, 0, 0, 0, 0, 0, 0)
+  act = and_a.Y2
+  ready_act = and_a.Y3
+  start = and_a.Y4
+  step_go = and_b.Y1
+  dfire = and_b.Y2
+  next0 = and_c.Y1
+  sync_p = and_d.Y1
+
+  # OR gates (74LS32 x 3).
+  or_a = SN74LS32(ST1, ST0, jam, GO, exnx_p, dpnx_p, exam_p, nopstart)
+  or_b = SN74LS32(and_b.Y3, dfire, run_p, and_b.Y4, START_D, step_go, or_b.Y3, and_c.Y2)
+  or_c = SN74LS32(and_c.Y3, and_c.Y4, RUN, GO, or_c.Y2, inv_a.Y5, cpu_mw, W1)
+  jam = or_a.Y1
+  nopstart = or_a.Y3
+  exam_any = or_a.Y4
+
+  # Inverters (74LS04 x 2).
+  inv_a = SN74LS04(or_a.Y2, stop_p, 0, dfire, in_m1, RESET_SW)
+  inv_b = SN74LS04(port.Y, PSYNC, 0, 0, 0, 0)
+  busy_n = inv_a.Y1
+  stop_n = inv_a.Y2
+  dfire_n = inv_a.Y4
+
+  # Next state of ST1:ST0 (74LS10, 74LS00): from 01 to 10 (JMP) or 00
+  # (NOP), from 10 to 11, from 11 to 00.
+  n3 = SN74LS10(ST0, ST1_N, NOP_N, or_a.Y1, JAM_D, PDBIN, SINP, PDBIN, inv_b.Y1)
+  nand_a = SN74LS00(ST1, ST0_N, n3.Y1, nand_a.Y1, PSYNC, DOB[5], inv_b.Y2, SM1)
+  next1 = nand_a.Y2
+  # M1 = the status bit on DO during SYNC, else the latched SM1.
+  nand_b = SN74LS00(nand_a.Y3, nand_a.Y4, 0, 0, 0, 0, 0, 0)
+  in_m1 = nand_b.Y1
+  jam_en_n = n3.Y2
+  sense_n = n3.Y3
+
+  # State multiplexers (74LS157 x 2): hold, step at SYNC, or start.
+  m1 = SN74LS157({0:1, NOP, ST1, ST0}, {0:1, NOP, next1, next0}, sync_p, 0)
+  m2 = SN74LS157(m1.Y, {0:1, nopstart, 0:1, 1:1}, start, 0)
+
+  # NOR gates (74LS02).
+  nor_a = SN74LS02(jam, JAM_D, W1, W2, SOUT, PWR_N, 0, 0)
+  PHANTOM_N = nor_a.Y1
+  dep_drive_n = nor_a.Y2
+  cpu_mw = nor_a.Y3
+
+  # Port FFh decoder for the sense switches (74LS30).
+  port = SN74LS30(A[7], A[6], A[5], A[4], A[3], A[2], A[1], A[0])
+
+  # Jammed data (74LS157 x 4): C3h or 00h, then A7-A0, then A15-A8.
+  dl1 = SN74LS157(SW[3:0], SW[11:8], ST0, 0)
+  dh1 = SN74LS157(SW[7:4], SW[15:12], ST0, 0)
+  jd_lo = SN74LS157({0:1, 0:1, NOP_N, NOP_N}, dl1.Y, ST1, 0)
+  jd_hi = SN74LS157({NOP_N, NOP_N, 0:1, 0:1}, dh1.Y, ST1, 0)
+
+  # Bus drivers (74LS244 x 3).
+  buf_jam = SN74LS244(jd_lo.Y, jam_en_n, jd_hi.Y, jam_en_n)
+  buf_sense = SN74LS244(SW[11:8], sense_n, SW[15:12], sense_n)
+  buf_dep = SN74LS244(SW[3:0], dep_drive_n, SW[7:4], dep_drive_n)
+  wire {buf_jam.Y2, buf_jam.Y1} -> DI
+  wire {buf_sense.Y2, buf_sense.Y1} -> DI
+  DO = {buf_dep.Y2, buf_dep.Y1}
+
+  PRDY = or_c.Y3
+  MWRITE = or_c.Y4
+  RESIN_N = inv_a.Y6
+  RUNNING = RUN
+end
+
+# The Altair with the TTL front panel. Inputs are the panel's switches
+# (1 while pressed) and POC_N, the power-on clear; outputs are what its
+# lamps show.
+chip ALTAIR_TTL
+  in  SW:16, RUN_SW, STOP_SW, STEP_SW, EXAM_SW, EXNX_SW, DEP_SW, DPNX_SW, RESET_SW, POC_N
+  out DI:8, DO:8, A:16, PWAIT, PINTE, SMEMR, SINP, SM1, SOUT, SHLTA, SSTACK, SWO_N, SINTA, RUNNING
+
+  cpu = ALTAIR_CPU(DI, panel.PRDY, 1, 1, 1, panel.RESIN_N)
+  panel = FRONT_PANEL(SW, RUN_SW, STOP_SW, STEP_SW, EXAM_SW, EXNX_SW, DEP_SW, DPNX_SW, RESET_SW, POC_N,
+                      cpu.PHI2, cpu.PSYNC, cpu.PWAIT, cpu.SM1, cpu.SINP, cpu.SOUT, cpu.PDBIN, cpu.PWR_N, cpu.A, DO)
+  mem = MEM56K(cpu.A, DO, cpu.SMEMR, cpu.PDBIN, panel.MWRITE, panel.PHANTOM_N)
+  sio = SIO2(cpu.A, DO, cpu.SINP, cpu.SOUT, cpu.PDBIN, cpu.PWR_N)
+  up = PULLUP() with width=8
+
+  wire mem -> DI
+  wire sio -> DI
+  wire panel.DI -> DI
+  wire up -> DI
+  wire cpu.DO -> DO
+  wire panel.DO -> DO
+
+  A = cpu.A
+  PWAIT = cpu.PWAIT
+  PINTE = cpu.PINTE
+  SMEMR = cpu.SMEMR
+  SINP = cpu.SINP
+  SM1 = cpu.SM1
+  SOUT = cpu.SOUT
+  SHLTA = cpu.SHLTA
+  SSTACK = cpu.SSTACK
+  SWO_N = cpu.SWO_N
+  SINTA = cpu.SINTA
+  RUNNING = panel.RUNNING
 end
