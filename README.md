@@ -83,6 +83,23 @@ switches A11 and A10, presses RUN and puts the BASIC tape in the reader.
 Or do it by hand: **Key in loader (HEX)…**, set the switches, RUN,
 **Load paper tape…**.
 
+### CP/M from an 8" floppy
+
+![CP/M 2.2 booted from an 8" disk on the Altair](docs/altair-cpm.png)
+
+**Boot CP/M (8" disk)** fits the MITS disk boot loader PROM at FF00h and a
+CP/M 2.2 disk in the 88-DCDD floppy controller, then does what an owner
+did: EXAMINE FF00h, RUN. The controller is modelled on its three I/O ports
+(status, sector position and head commands, data), with 77 tracks of 32
+hard sectors of 137 bytes; the disk turns one sector each time the
+software polls it. CP/M 2.2b boots, lists its disk, runs `STAT`, `PIP`,
+`ED`, `MBASIC`, `SAVE`s and erases files and warm-boots from the disk.
+From the command line (`write` saves the disks back on exit):
+
+```bash
+drl altair-disk media/altair/DBL.HEX media/altair/cpm22b-cpm22b23-56k.dsk
+```
+
 Altair BASIC is Microsoft's and is not included: put
 `8K BASIC Ver 3-2.tap` and the loader `LDR8K32.HEX` (from Mike Douglas's
 archive at [deramp.com](https://deramp.com/altair.html)) in
@@ -142,6 +159,8 @@ programs against the reference model, also with its RAM clocked by `CLK`.
 | `drl new NAME`, `drl projects` | create and list projects |
 | `drl cpm <file.com>` | run a CP/M program on the 8080 simulator |
 | `drl altair <tape> <loader.hex>` | boot an Altair 8800 and use its console |
+| `drl altair-disk <DBL.HEX> <disk.dsk>...` | boot CP/M from 8" disks on the Altair |
+| `drl apple1 <wozmon.bin> [basic.bin]` | an Apple I with the Woz Monitor (and Integer BASIC) |
 | `drl trace <file> CHIP probes=... time=...` | logic analyzer: record probes, write a VCD, report timing problems |
 | `drl yosys <netlist.json> [MODULE] [CHIP]` | a Yosys JSON netlist as `.drl` |
 | `drl logisim <file.circ> [CIRCUIT]` | a Logisim-evolution circuit as `.drl` |
@@ -312,7 +331,7 @@ Put your own images in a project's `media/` folder (ignored by git):
 
 | Folder | Files | From |
 | --- | --- | --- |
-| `media/altair/` | `8K BASIC Ver 3-2.tap`, `LDR8K32.HEX` | Mike Douglas's archive, [deramp.com](https://deramp.com/altair.html) |
+| `media/altair/` | `8K BASIC Ver 3-2.tap`, `LDR8K32.HEX`; `DBL.HEX` (the disk boot PROM), `cpm22b-cpm22b23-56k.dsk` (CP/M 2.2B, from `8_inch_floppy/CPM/CPM 2.2/CPM 2.2B`) | Mike Douglas's archive, [deramp.com](https://deramp.com/altair.html) |
 | `media/cpu_tests/` | the 8080 test programs; `6502_functional_test.bin` | [superzazu/8080](https://github.com/superzazu/8080); [Klaus2m5/6502_65C02_functional_tests](https://github.com/Klaus2m5/6502_65C02_functional_tests) (GPL-3) |
 | `media/apple1/` | `wozmon.bin` (256 bytes, FF00), `apple1basic.bin` (4 KiB, E000) | the Woz Monitor (from `wozmon.mon` in [jefftranter/6502](https://github.com/jefftranter/6502)), Integer BASIC (from [mist64/perfect6502](https://github.com/mist64/perfect6502)); © Apple |
 | `media/visual6502/` | `segdefs.js`, `transdefs.js`, `nodenames.js` | [trebonian/visual6502](https://github.com/trebonian/visual6502); © Greg James, Brian Silverman, Barry Silverman, CC BY-NC-SA 3.0 |

@@ -7,7 +7,7 @@
 //! - `DRL_DEMO=editor` opens the editor on a sample circuit;
 //!   `DRL_OPEN=<project folder>` (with `DRL_CHIP=<name>`) opens a project.
 //! - `DRL_DEMO=basic` boots 8K BASIC on the Altair and types a short
-//!   session; `DRL_DEMO=analyzer` shows the logic analyzer; `DRL_ALTAIR=1`
+//!   session; `DRL_DEMO=cpm` boots CP/M from its 8" disk; `DRL_DEMO=analyzer` shows the logic analyzer; `DRL_ALTAIR=1`
 //!   opens the Altair. `DRL_MEDIA=<folder>` sets where tapes and loaders are
 //!   looked for (default `media/altair`).
 //! - `DRL_APPLE1=1` opens the Apple I; `DRL_DEMO=apple1` also starts
@@ -48,7 +48,7 @@ impl Root {
         cc.egui_ctx.set_theme(egui::ThemePreference::Dark);
         cc.egui_ctx.set_visuals_of(egui::Theme::Dark, visuals);
         let demo = std::env::var("DRL_DEMO").unwrap_or_default();
-        let altair = demo == "basic" || demo == "analyzer" || std::env::var_os("DRL_ALTAIR").is_some();
+        let altair = demo == "basic" || demo == "cpm" || demo == "analyzer" || std::env::var_os("DRL_ALTAIR").is_some();
         let screen = if altair {
             Screen::Altair(Box::new(app::AltairApp::new()))
         } else if demo == "apple1" || std::env::var_os("DRL_APPLE1").is_some() {

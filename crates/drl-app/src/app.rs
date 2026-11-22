@@ -19,6 +19,12 @@ enum View {
     Analyzer,
 }
 
+/// Files for "Boot CP/M", looked up in the media folder: the 88-DBL disk
+/// boot PROM and a CP/M 2.2 disk for the 88-DCDD.
+pub const DISK_PROM: &str = "DBL.HEX";
+/// The CP/M disk.
+pub const CPM_DISK: &str = "cpm22b-cpm22b23-56k.dsk";
+
 /// Files for "Boot 8K BASIC", looked up in the media folder.
 pub const BASIC_TAPE: &str = "8K BASIC Ver 3-2.tap";
 /// The bootloader keyed in for it.
@@ -73,6 +79,15 @@ impl AltairApp {
         if std::env::var("DRL_DEMO").is_ok_and(|v| v == "analyzer") {
             app.view = View::Analyzer;
             app.capture_examine();
+        }
+        if std::env::var("DRL_DEMO").is_ok_and(|v| v == "cpm") {
+            app.boot_cpm();
+            app.full_speed = true;
+            for line in ["DIR", "STAT"] {
+                let mut l = line.as_bytes().to_vec();
+                l.push(b'\r');
+                app.script.push_back(l);
+            }
         }
         if std::env::var("DRL_DEMO").is_ok_and(|v| v == "basic") {
             app.boot_basic();
@@ -140,10 +155,47 @@ impl AltairApp {
         self.message = "Loader keyed in at 0000h, sense switches A11 and A10 up, RUN, tape in the reader.".into();
     }
 
+    /// Fits the disk boot PROM at FF00h and the CP/M disk in drive 0,
+    /// then EXAMINE FF00h and RUN, as on a disk Altair.
+    pub fn boot_cpm(&mut self) {
+        let prom = self.media_dir.join(DISK_PROM);
+        let disk = self.media_dir.join(CPM_DISK);
+        let (Ok(hex), Ok(image)) = (std::fs::read_to_string(&prom), std::fs::read(&disk)) else {
+            self.message = format!(
+                "Put {DISK_PROM} and {CPM_DISK} in {} (or set DRL_MEDIA).",
+                self.media_dir.display()
+            );
+            return;
+        };
+        let rom = match hex_image(&hex) {
+            Ok((0xFF00, rom)) => rom,
+            Ok((a, _)) => {
+                self.message = format!("{DISK_PROM} starts at {a:04X}h, not FF00h");
+                return;
+            }
+            Err(e) => {
+                self.message = format!("{DISK_PROM}: {e}");
+                return;
+            }
+        };
+        self.m = Altair::default();
+        self.m.prom = Some(rom);
+        self.m.disk.mount(0, image);
+        self.term = Terminal::default();
+        self.m.switches = 0xFF00;
+        self.m.press(Switch::Examine);
+        self.m.press(Switch::Run);
+        self.message =
+            "Disk boot PROM at FF00h, CP/M disk in drive A: EXAMINE FF00h, RUN. (Writes stay in memory.)".into();
+    }
+
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             if ui.button("Boot 8K BASIC").clicked() {
                 self.boot_basic();
+            }
+            if ui.button("Boot CP/M (8\" disk)").clicked() {
+                self.boot_cpm();
             }
             if ui.button("Key in loader (HEX)…").clicked()
                 && let Some(p) = rfd::FileDialog::new()

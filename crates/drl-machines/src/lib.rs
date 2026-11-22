@@ -9,4 +9,5 @@ pub mod altair;
 pub mod apple1;
 pub mod cpm;
 pub mod cpm_pins;
+pub mod dcdd;
 pub mod sha256;

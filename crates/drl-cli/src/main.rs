@@ -25,6 +25,12 @@ USAGE:
   drl projects                                list projects
   drl yosys <netlist.json> [MODULE] [CHIP]     a Yosys JSON netlist (synthesised Verilog)
                                               as .drl text, on standard output
+  drl altair-disk <DBL.HEX> <disk.dsk>... [write]
+                                              a disk Altair: the 88-DBL boot PROM at
+                                              FF00h, the disks in drives A, B, ...;
+                                              EXAMINE FF00h, RUN (CP/M boots); type
+                                              at the console. write: save the disks
+                                              back to their files on exit
   drl apple1 <wozmon.bin> [basic.bin] [transistors=DIR]
                                               an Apple I: the Woz Monitor (and Integer
                                               BASIC at E000, start it with E000R);
@@ -249,6 +255,11 @@ fn run(args: &Args) -> Result<(), String> {
             };
             altair(tape, loader, ram_kb)?;
         }
+        ["altair-disk", prom, disks @ ..] if !disks.is_empty() => {
+            let write = disks.last() == Some(&"write");
+            let disks: Vec<&str> = disks.iter().copied().filter(|d| *d != "write").collect();
+            altair_disk(prom, &disks, write)?;
+        }
         ["apple1", monitor, rest @ ..] if rest.len() <= 2 => {
             let mut basic = None;
             let mut netlist = None;
@@ -318,6 +329,100 @@ fn main() -> ExitCode {
 
 /// Boots an Altair 8800 from a tape and a HEX loader, then connects its
 /// console to stdin/stdout, running at the real 2 MHz.
+fn altair_disk(prom: &str, disks: &[&str], write: bool) -> Result<(), String> {
+    use std::io::{BufRead, Write};
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    use drl_machines::altair::{Altair, CLOCK_HZ, Switch, hex_image};
+
+    let hex = std::fs::read_to_string(prom).map_err(|e| format!("cannot read {prom}: {e}"))?;
+    let (start, rom) = hex_image(&hex)?;
+    if start != 0xFF00 {
+        return Err(format!("{prom} starts at {start:04X}h; the boot PROM sits at FF00h"));
+    }
+    let mut m = Altair::default();
+    m.prom = Some(rom);
+    for (n, d) in disks.iter().enumerate().take(drl_machines::dcdd::DRIVES) {
+        let image = std::fs::read(d).map_err(|e| format!("cannot read {d}: {e}"))?;
+        m.disk.mount(n, image);
+    }
+    m.switches = 0xFF00;
+    m.press(Switch::Examine);
+    m.press(Switch::Run);
+    eprintln!(
+        "[Altair 8800 with an 88-DCDD: boot PROM at FF00h, {} disk(s); EXAMINE FF00h, RUN]",
+        disks.len()
+    );
+    let (tx, rx) = mpsc::channel::<Option<String>>();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines() {
+            if tx.send(line.ok()).is_err() {
+                return;
+            }
+        }
+        let _ = tx.send(None);
+    });
+    let slice = CLOCK_HZ / 100;
+    let mut out = std::io::stdout();
+    let mut pending: std::collections::VecDeque<String> = std::collections::VecDeque::new();
+    let mut eof = false;
+    let mut quiet = 0u32;
+    let mut tail: Vec<u8> = Vec::new();
+    loop {
+        let t = Instant::now();
+        m.run(slice);
+        let text = m.take_output();
+        if text.is_empty() {
+            quiet = quiet.saturating_add(1);
+        } else {
+            quiet = 0;
+            let shown: Vec<u8> = text.into_iter().filter(|&b| b != 0).collect();
+            tail.extend(&shown);
+            let cut = tail.len().saturating_sub(8);
+            tail.drain(..cut);
+            out.write_all(&shown).map_err(|e| e.to_string())?;
+            out.flush().map_err(|e| e.to_string())?;
+        }
+        while let Ok(line) = rx.try_recv() {
+            match line {
+                Some(l) => pending.push_back(l),
+                None => eof = true,
+            }
+        }
+        // Type the next line at a prompt (CP/M's A>, BASIC's Ok, a ? or :)
+        // after a quiet moment, or after 3 s of quiet: typing while a
+        // program loads or lists would interrupt it.
+        let text = String::from_utf8_lossy(&tail).trim_end().to_string();
+        let prompt = text.ends_with('>') || text.ends_with("Ok") || text.ends_with('?') || text.ends_with(':');
+        if (prompt && quiet > 20) || quiet > 300 {
+            if let Some(l) = pending.pop_front() {
+                let mut keys = l.into_bytes();
+                keys.push(0x0D);
+                m.type_bytes(&keys);
+                quiet = 0;
+            } else if eof && quiet > 100 {
+                break;
+            }
+        }
+        if let Some(rest) = Duration::from_millis(10).checked_sub(t.elapsed()) {
+            std::thread::sleep(rest);
+        }
+    }
+    println!();
+    if write {
+        for (n, d) in disks.iter().enumerate() {
+            if let Some(Some(drive)) = m.disk.drives.get(n)
+                && drive.dirty
+            {
+                std::fs::write(d, &drive.image).map_err(|e| format!("cannot write {d}: {e}"))?;
+                eprintln!("[saved {d}]");
+            }
+        }
+    }
+    Ok(())
+}
+
 fn apple1(monitor: &str, basic: Option<&str>, netlist: Option<&str>) -> Result<(), String> {
     use std::io::{BufRead, Write};
     use std::sync::mpsc;

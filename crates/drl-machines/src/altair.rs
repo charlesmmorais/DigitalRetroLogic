@@ -18,6 +18,8 @@
 //! Altair manual describes it (the CPU waits only in M1 cycles).
 
 use drl_parts::i8080::{Bus, Cpu};
+
+use crate::dcdd::{self, Dcdd};
 use drl_parts::i8080_pins::Cycle;
 use drl_parts::mc6850::Acia6850;
 
@@ -98,6 +100,8 @@ struct Cards<'a> {
     ram_top: usize,
     sio: &'a mut [Acia6850; 2],
     sense: u8,
+    disk: &'a mut Dcdd,
+    prom: Option<&'a [u8]>,
     lamps: &'a mut Lamps,
     jam: Option<&'a [u8]>,
     jam_pos: usize,
@@ -112,6 +116,11 @@ impl Cards<'_> {
 
     fn mem_read(&mut self, addr: u16) -> u8 {
         let a = usize::from(addr);
+        if let Some(p) = self.prom
+            && a >= PROM_BASE
+        {
+            return p.get(a - PROM_BASE).copied().unwrap_or(0xFF);
+        }
         if a < self.ram_top {
             self.mem.get(a).copied().unwrap_or(0xFF)
         } else {
@@ -174,6 +183,7 @@ impl Bus for Cards<'_> {
                 let (card, rs) = (usize::from((port - 0x10) / 2), port & 1 == 1);
                 self.sio.get_mut(card).map_or(0xFF, |a| a.read(rs))
             }
+            dcdd::STATUS..=dcdd::DATA => self.disk.input(port),
             _ => 0xFF,
         };
         self.lamp(Cycle::Input, u16::from_be_bytes([port, port]), v);
@@ -186,6 +196,9 @@ impl Bus for Cards<'_> {
             if let Some(a) = self.sio.get_mut(card) {
                 a.write(rs, v);
             }
+        }
+        if let dcdd::STATUS..=dcdd::DATA = port {
+            self.disk.output(port, v);
         }
         self.lamp(Cycle::Output, u16::from_be_bytes([port, port]), v);
     }
@@ -204,9 +217,17 @@ pub struct Altair {
     pub sio: [Acia6850; 2],
     /// The 16 address/data switches (up = 1).
     pub switches: u16,
+    /// The 88-DCDD floppy controller and its drives.
+    pub disk: Dcdd,
+    /// A PROM at FF00h (the disk boot loader), over the RAM there.
+    pub prom: Option<Vec<u8>>,
     running: bool,
     lamps: Lamps,
 }
+
+/// Where a boot PROM sits (the 88-DBL disk boot loader, the turnkey
+/// monitor's address).
+pub const PROM_BASE: usize = 0xFF00;
 
 /// RAM of the default machine: 56 KiB. Altair BASIC's MEMORY SIZE probe
 /// runs past the top of a full 64 KiB, wraps to 0000h and overwrites BASIC
@@ -229,6 +250,8 @@ impl Altair {
             ram_size: ram_size.min(65536),
             sio: [Acia6850::new(), Acia6850::new()],
             switches: 0,
+            disk: Dcdd::new(),
+            prom: None,
             running: false,
             lamps: Lamps::default(),
         };
@@ -258,7 +281,9 @@ impl Altair {
 
     fn show_stopped(&mut self) {
         let pc = self.cpu.pc;
-        let data = if usize::from(pc) < self.ram_size {
+        let data = if let Some(p) = self.prom.as_ref().filter(|_| usize::from(pc) >= PROM_BASE) {
+            p.get(usize::from(pc) - PROM_BASE).copied().unwrap_or(0xFF)
+        } else if usize::from(pc) < self.ram_size {
             self.mem.get(usize::from(pc)).copied().unwrap_or(0xFF)
         } else {
             0xFF
@@ -278,6 +303,8 @@ impl Altair {
             ram_top: self.ram_size,
             sio: &mut self.sio,
             sense: (self.switches >> 8) as u8,
+            disk: &mut self.disk,
+            prom: self.prom.as_deref(),
             lamps: &mut self.lamps,
             jam,
             jam_pos: 0,
