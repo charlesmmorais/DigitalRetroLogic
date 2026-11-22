@@ -74,10 +74,12 @@ pub enum Kind {
     Sink,
     /// Gives 0 (a key or button that no one presses in simulation).
     Zero,
+    /// A behavioral part written in Rust (see [`crate::model`]).
+    Model(&'static crate::model::ModelSpec),
 }
 
 /// How wide a built-in's pin is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Width {
     /// One bit.
     One,

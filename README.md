@@ -13,12 +13,12 @@ multi-phase clocks, real chips (74xx, 8080 family), and several levels of
 detail — transistor, gate, behavioral — interchangeable per chip and checked
 against each other.
 
-**Status:** phases 1 and 2 of the [roadmap](docs/DESIGN.md#13-roadmap) are
+**Status:** phases 1–3 of the [roadmap](docs/DESIGN.md#13-roadmap) are
 done: the signal model, the compiled and bit-parallel engines, the `.drl`
-format, the `drl` command line, the `drl-mcp` server, and an Intel 8080
-instruction-set simulator that passes the classic 8080 test programs. Next:
-the 8080 at pin level (T-states, φ1/φ2, 8224, 8228) and the Altair 8800,
-whose first milestone is Altair BASIC from its front panel and terminal.
+format, the `drl` command line, the `drl-mcp` server, an Intel 8080
+instruction-set simulator that passes the classic 8080 test programs, and
+the 8080, 8224 and 8228 at pin level. Next: the Altair 8800 (S-100 bus,
+cards, front panel, terminal), whose first milestone is Altair BASIC.
 
 ## Circuits as text (`.drl`)
 
@@ -82,6 +82,12 @@ real chip's flags and T-state counts. It passes Microcosm's CPUDIAG,
 drl cpm media/cpu_tests/TST8080.COM
 cargo test --release -p drl-machines --test cpu_tests -- --include-ignored
 ```
+
+At pin level, `I8080`, `I8224` and `I8228` are parts that `.drl` files
+place like any chip; [examples/drl/i8080_system.drl](examples/drl/i8080_system.drl)
+is a complete 8080 system. The same test programs run on the pins, with
+every instruction's bus cycles, T-states and registers compared with the
+simulator, including with wait states.
 
 The test programs are not in the repository: put them in
 `media/cpu_tests/` (ignored by git). The tests check each file's SHA-256

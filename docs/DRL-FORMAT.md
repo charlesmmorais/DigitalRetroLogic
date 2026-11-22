@@ -133,6 +133,20 @@ arguments. Other pins are 1 bit.
 | `CLOCK` | — | `CLK` | square wave, low then high: `with period=500ns` (or `2MHz`; default 1 µs) |
 | `TERMINAL` (`TTY`) | `DATA:8`, `WRITE`, `READ`, `RESET`, `CLOCK` | `KEY:8`, `READY` | when `CLOCK` rises: prints `DATA` on `WRITE`, drops the oldest key on `READ`; `KEY`/`READY` show typed keys |
 
+### Parts
+
+Real chips, written in Rust (their pins are fixed):
+
+| Part | Inputs | Outputs | What it is |
+| --- | --- | --- | --- |
+| `I8080` | `PHI1`, `PHI2`, `RESET`, `READY`, `HOLD`, `INT`, `DIN:8` | `A:16`, `DOUT:8`, `SYNC`, `DBIN`, `WAIT`, `WR_N`, `HLDA`, `INTE` | Intel 8080A CPU at pin level: T-states on φ1/φ2, status byte at `SYNC`, wait states while `READY` is low. The data bus is split: `DIN` in, `DOUT` out (`z` when not driving) |
+| `I8224` | `SYNC`, `RESIN_N`, `RDYIN` | `PHI1`, `PHI2`, `STSTB_N`, `RESET`, `READY` | clock generator: 18 MHz crystal / 9, non-overlapping φ1/φ2 at 2 MHz; status strobe; `RESET` and `READY` synchronised to φ2 |
+| `I8228` | `D:8`, `STSTB_N`, `DBIN`, `WR_N`, `HLDA`, `BUSEN_N`, `SYS_DIN:8` | `CPU_DIN:8`, `SYS_DOUT:8`, `MEMR_N`, `MEMW_N`, `IOR_N`, `IOW_N`, `INTA_N` | system controller: latches the status byte, decodes the control lines, buffers the data bus |
+
+A complete system: [`examples/drl/i8080_system.drl`](../examples/drl/i8080_system.drl).
+Run a `CLOCK` or an `I8224` with simulated time (the engines' `run_for`);
+`test_circuit` does not advance time.
+
 ### Several drivers on one wire
 
 A wire may have several drivers (`wire` statements). They are combined bit

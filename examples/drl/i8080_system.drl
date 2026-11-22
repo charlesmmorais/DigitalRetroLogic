@@ -1,0 +1,37 @@
+# A minimal Intel 8080 system from its datasheet chips:
+#
+#   8224  clock generator: 18 MHz crystal / 9 -> phi1, phi2 (2 MHz),
+#         status strobe, synchronised RESET and READY
+#   8080A CPU (pin level)
+#   8228  system controller: latches the status byte, decodes
+#         MEMR_N / MEMW_N / IOR_N / IOW_N / INTA_N, buffers the data bus
+#   64 KiB of RAM, and a terminal on output port 1
+#
+# The 8080 data bus is split into DIN (to the CPU) and DOUT (from it);
+# the 8228 joins them to the system bus.
+
+chip I8080_SYSTEM
+  in  RESIN_N
+  out A:16, MEMR_N, MEMW_N, IOR_N, IOW_N, INTA_N, SYNC
+
+  clk = I8224(cpu.SYNC, RESIN_N, 1)
+  cpu = I8080(clk.PHI1, clk.PHI2, clk.RESET, clk.READY, 0, 0, ctl.CPU_DIN)
+  ctl = I8228(cpu.DOUT, clk.STSTB_N, cpu.DBIN, cpu.WR_N, cpu.HLDA, 0, mem)
+
+  # Memory writes take place as MEMW_N rises, with the address and data
+  # still on the bus.
+  mem = RAM(cpu.A, ctl.SYS_DOUT, 1, 0, ctl.MEMW_N)
+
+  # OUT 1 prints a character.
+  port1 = AND(NOT(cpu.A[7]), NOT(cpu.A[6]), NOT(cpu.A[5]), NOT(cpu.A[4]),
+              NOT(cpu.A[3]), NOT(cpu.A[2]), NOT(cpu.A[1]), cpu.A[0])
+  tty = TERMINAL(ctl.SYS_DOUT, port1, 0, 0, ctl.IOW_N)
+
+  A = cpu.A
+  MEMR_N = ctl.MEMR_N
+  MEMW_N = ctl.MEMW_N
+  IOR_N = ctl.IOR_N
+  IOW_N = ctl.IOW_N
+  INTA_N = ctl.INTA_N
+  SYNC = cpu.SYNC
+end

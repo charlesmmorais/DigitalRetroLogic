@@ -25,11 +25,20 @@ pub enum Dialect {
 }
 
 impl Dialect {
-    /// Built-ins of this dialect.
-    pub fn builtins(self) -> &'static [Spec] {
+    /// Built-ins of this dialect: primitives, then (in `.drl`) the parts of `drl-parts`.
+    pub fn builtins(self) -> impl Iterator<Item = &'static Spec> {
+        let (prims, parts): (&'static [Spec], &'static [Spec]) = match self {
+            Dialect::Drl => (builtins::DRL, drl_parts::SPECS),
+            Dialect::Dbl => (dbl::DBL, &[]),
+        };
+        prims.iter().chain(parts)
+    }
+
+    /// A built-in of this dialect by name (case-insensitive).
+    pub fn lookup(self, name: &str) -> Option<&'static Spec> {
         match self {
-            Dialect::Drl => builtins::DRL,
-            Dialect::Dbl => dbl::DBL,
+            Dialect::Drl => builtins::lookup(builtins::DRL, name).or_else(|| builtins::lookup(drl_parts::SPECS, name)),
+            Dialect::Dbl => builtins::lookup(dbl::DBL, name),
         }
     }
 
@@ -126,7 +135,7 @@ pub fn compile_units(units: &[Unit<'_>], lib: &Library) -> Vec<UnitResult> {
                 });
             }
             let mut bad = None;
-            if builtins::lookup(dialect.builtins(), &c.name).is_some() {
+            if dialect.lookup(&c.name).is_some() {
                 bad = Some(format!("'{}' is a built-in chip; choose another name", c.name));
             } else if index.contains_key(&upper) {
                 bad = Some(format!("chip '{}' is defined twice", c.name));
@@ -231,7 +240,7 @@ impl Batch<'_, '_> {
     }
 
     fn resolve(&mut self, name: &str, line: usize, dialect: Dialect) -> Result<Target, FormatError> {
-        if let Some(spec) = builtins::lookup(dialect.builtins(), name) {
+        if let Some(spec) = dialect.lookup(name) {
             return Ok(Target::Builtin(spec));
         }
         let upper = name.to_ascii_uppercase();

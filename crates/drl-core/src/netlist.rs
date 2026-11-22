@@ -20,6 +20,7 @@ use std::fmt;
 use crate::builtins::{Builtin, DEFAULT_PERIOD_PS, GateKind, Kind};
 use crate::design::{ChipDef, ChipRef, Library, Pin, Sig};
 use crate::logic::{Logic, Strength, mask};
+use crate::model::ModelSpec;
 
 /// Deepest chip nesting accepted.
 pub const MAX_NESTING: usize = 128;
@@ -132,6 +133,8 @@ pub enum PartKind {
     Clock,
     /// `[DATA, WRITE, READ, RESET, CLOCK] -> [KEY, READY]`.
     Terminal,
+    /// A behavioral part written in Rust.
+    Model(&'static ModelSpec),
 }
 
 impl PartKind {
@@ -141,13 +144,28 @@ impl PartKind {
             PartKind::Dff => Some(1),
             PartKind::Reg => Some(3),
             PartKind::Ram | PartKind::Terminal => Some(4),
-            PartKind::Latch | PartKind::Rom | PartKind::Clock => None,
+            PartKind::Latch | PartKind::Rom | PartKind::Clock | PartKind::Model(_) => None,
+        }
+    }
+
+    /// Indices of every input whose changes the part acts on (a model may
+    /// have several clocks, and act on both edges).
+    pub fn clock_inputs(self) -> &'static [usize] {
+        match self {
+            PartKind::Dff => &[1],
+            PartKind::Reg => &[3],
+            PartKind::Ram | PartKind::Terminal => &[4],
+            PartKind::Model(m) => m.clocks,
+            PartKind::Latch | PartKind::Rom | PartKind::Clock => &[],
         }
     }
 
     /// True if its outputs follow its inputs at once (an [`Op::Part`]).
     pub fn is_combinational(self) -> bool {
-        matches!(self, PartKind::Latch | PartKind::Ram | PartKind::Rom)
+        match self {
+            PartKind::Model(m) => m.combinational,
+            k => matches!(k, PartKind::Latch | PartKind::Ram | PartKind::Rom),
+        }
     }
 }
 
@@ -627,7 +645,14 @@ impl Flat {
                     self.op(Op::Concat { args, out }, out);
                 }
             }
-            Kind::Dff | Kind::Reg | Kind::Latch | Kind::Ram | Kind::Rom | Kind::Clock | Kind::Terminal => {
+            Kind::Dff
+            | Kind::Reg
+            | Kind::Latch
+            | Kind::Ram
+            | Kind::Rom
+            | Kind::Clock
+            | Kind::Terminal
+            | Kind::Model(_) => {
                 let kind = match b.spec.kind {
                     Kind::Dff => PartKind::Dff,
                     Kind::Reg => PartKind::Reg,
@@ -635,6 +660,7 @@ impl Flat {
                     Kind::Ram => PartKind::Ram,
                     Kind::Rom => PartKind::Rom,
                     Kind::Clock => PartKind::Clock,
+                    Kind::Model(m) => PartKind::Model(m),
                     _ => PartKind::Terminal,
                 };
                 let p = self.parts.len() as u32;

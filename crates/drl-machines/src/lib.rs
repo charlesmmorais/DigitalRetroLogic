@@ -6,4 +6,5 @@
 #![forbid(unsafe_code)]
 
 pub mod cpm;
+pub mod cpm_pins;
 pub mod sha256;

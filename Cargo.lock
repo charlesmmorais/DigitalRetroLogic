@@ -139,6 +139,7 @@ name = "drl-format"
 version = "0.1.0"
 dependencies = [
  "drl-core",
+ "drl-parts",
 ]
 
 [[package]]
@@ -155,6 +156,9 @@ dependencies = [
 name = "drl-machines"
 version = "0.1.0"
 dependencies = [
+ "drl-core",
+ "drl-engine-compiled",
+ "drl-format",
  "drl-parts",
 ]
 

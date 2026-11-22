@@ -9,10 +9,12 @@
 pub mod builtins;
 pub mod design;
 pub mod logic;
+pub mod model;
 pub mod netlist;
 pub mod rng;
 pub mod rules;
 
 pub use design::{ChipDef, ChipRef, Instance, Library, Pin, Sig};
 pub use logic::{Bit, Logic, MAX_WIDTH, Strength, mask};
+pub use model::{Model, ModelSpec};
 pub use netlist::{FlattenError, NetId, Netlist, Op, Part, PartKind, flatten};

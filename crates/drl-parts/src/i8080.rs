@@ -23,6 +23,21 @@ pub trait Bus {
     fn input(&mut self, port: u8) -> u8;
     /// `OUT port`.
     fn output(&mut self, port: u8, value: u8);
+
+    /// Reads an opcode (an M1 fetch cycle). Defaults to [`Bus::read`].
+    fn fetch(&mut self, addr: u16) -> u8 {
+        self.read(addr)
+    }
+
+    /// Reads a byte of the stack (`POP`, `RET`, `XTHL`). Defaults to [`Bus::read`].
+    fn read_stack(&mut self, addr: u16) -> u8 {
+        self.read(addr)
+    }
+
+    /// Writes a byte of the stack (`PUSH`, `CALL`, `RST`, `XTHL`). Defaults to [`Bus::write`].
+    fn write_stack(&mut self, addr: u16, value: u8) {
+        self.write(addr, value);
+    }
 }
 
 /// The five 8080 flags.
@@ -185,6 +200,17 @@ impl Cpu {
         }
     }
 
+    /// True if an interrupt would be taken before the next instruction.
+    pub fn accepts_interrupt(&self) -> bool {
+        self.inte && !self.ei_pending
+    }
+
+    /// Runs `opcode` as the next instruction, as if an interrupting device
+    /// had put it on the bus (no check of `INTE`: the caller did it).
+    pub fn inject(&mut self, opcode: u8) {
+        self.irq = Some(opcode);
+    }
+
     /// Runs one instruction (or one `HLT` wait of 4 states); returns its T-states.
     pub fn step<B: Bus>(&mut self, bus: &mut B) -> u32 {
         let enable_after = std::mem::take(&mut self.ei_pending);
@@ -199,7 +225,7 @@ impl Cpu {
                 return 4;
             }
             None => {
-                let op = bus.read(self.pc);
+                let op = bus.fetch(self.pc);
                 self.pc = self.pc.wrapping_add(1);
                 op
             }
@@ -235,15 +261,20 @@ impl Cpu {
         bus.write(addr.wrapping_add(1), hi);
     }
 
+    /// Pushes high byte first, as the 8080 does (SP-1 then SP-2).
     fn push<B: Bus>(&mut self, bus: &mut B, v: u16) {
-        self.sp = self.sp.wrapping_sub(2);
-        Cpu::write_word(bus, self.sp, v);
+        let [lo, hi] = v.to_le_bytes();
+        self.sp = self.sp.wrapping_sub(1);
+        bus.write_stack(self.sp, hi);
+        self.sp = self.sp.wrapping_sub(1);
+        bus.write_stack(self.sp, lo);
     }
 
     fn pop<B: Bus>(&mut self, bus: &mut B) -> u16 {
-        let v = Cpu::read_word(bus, self.sp);
+        let lo = bus.read_stack(self.sp);
+        let hi = bus.read_stack(self.sp.wrapping_add(1));
         self.sp = self.sp.wrapping_add(2);
-        v
+        u16::from_le_bytes([lo, hi])
     }
 
     /// Register `r` by its 3-bit code (B C D E H L M A).
@@ -556,9 +587,12 @@ impl Cpu {
                 self.a = bus.input(port);
             }
             0xE3 => {
-                let v = Cpu::read_word(bus, self.sp);
-                Cpu::write_word(bus, self.sp, self.hl());
-                self.set_hl(v);
+                // Reads SP, SP+1, then writes SP+1 (H), SP (L), as the chip does.
+                let lo = bus.read_stack(self.sp);
+                let hi = bus.read_stack(self.sp.wrapping_add(1));
+                bus.write_stack(self.sp.wrapping_add(1), self.h);
+                bus.write_stack(self.sp, self.l);
+                self.set_hl(u16::from_le_bytes([lo, hi]));
             }
             0xE9 => self.pc = self.hl(),
             0xEB => {

@@ -57,11 +57,12 @@ pub struct Run {
     pub cycles: u64,
 }
 
-/// Runs a CP/M `.COM` program for at most `max_instructions`.
+/// 64 KiB holding `program` at 0100h, with the warm-boot and BDOS entry
+/// points the runners trap.
 ///
 /// # Errors
 /// If the program does not fit between 0100h and the BDOS.
-pub fn run_com(program: &[u8], max_instructions: u64) -> Result<Run, String> {
+pub fn memory_image(program: &[u8]) -> Result<Ram, String> {
     let room = usize::from(BDOS_TOP - TPA);
     if program.is_empty() || program.len() > room {
         return Err(format!(
@@ -82,6 +83,36 @@ pub fn run_com(program: &[u8], max_instructions: u64) -> Result<Run, String> {
             *m = v;
         }
     }
+    Ok(ram)
+}
+
+/// The BDOS call the registers ask for (2: print E; 9: print the string at
+/// DE up to `$`), appended to `out`.
+pub fn bdos(cpu: &Cpu, ram: &mut Ram, out: &mut Vec<u8>) {
+    match cpu.c {
+        2 => out.push(cpu.e),
+        9 => {
+            let mut a = cpu.de();
+            for _ in 0..u16::MAX {
+                let ch = ram.read(a);
+                if ch == b'$' {
+                    break;
+                }
+                out.push(ch);
+                a = a.wrapping_add(1);
+            }
+        }
+        _ => {}
+    }
+    out.truncate(MAX_OUTPUT);
+}
+
+/// Runs a CP/M `.COM` program for at most `max_instructions`.
+///
+/// # Errors
+/// If the program does not fit between 0100h and the BDOS.
+pub fn run_com(program: &[u8], max_instructions: u64) -> Result<Run, String> {
+    let mut ram = memory_image(program)?;
     let mut cpu = Cpu::new();
     cpu.pc = TPA;
     cpu.sp = BDOS_TOP;
@@ -92,24 +123,7 @@ pub fn run_com(program: &[u8], max_instructions: u64) -> Result<Run, String> {
         }
         match cpu.pc {
             0x0000 => break Stop::WarmBoot,
-            0x0005 => {
-                match cpu.c {
-                    2 => out.push(cpu.e),
-                    9 => {
-                        let mut a = cpu.de();
-                        for _ in 0..u16::MAX {
-                            let ch = ram.read(a);
-                            if ch == b'$' {
-                                break;
-                            }
-                            out.push(ch);
-                            a = a.wrapping_add(1);
-                        }
-                    }
-                    _ => {}
-                }
-                out.truncate(MAX_OUTPUT);
-            }
+            0x0005 => bdos(&cpu, &mut ram, &mut out),
             _ => {}
         }
         cpu.step(&mut ram);

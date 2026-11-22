@@ -290,7 +290,7 @@ pub async fn list_chips(
     ws: State<Workspace>,
 ) -> Result<Json<ChipList>, ToolError> {
     let dialect = parse_dialect(dialect.as_deref())?;
-    let mut chips: Vec<ChipInfo> = dialect.builtins().iter().map(builtin_info).collect();
+    let mut chips: Vec<ChipInfo> = dialect.builtins().map(builtin_info).collect();
     if let Some(p) = ws.project(project.as_deref())? {
         chips.extend(p.library.iter().map(chip_info));
     }
@@ -664,7 +664,7 @@ pub async fn get_chip(name: String, project: Option<String>, ws: State<Workspace
     {
         return Ok(src);
     }
-    if let Some(s) = builtins::lookup(builtins::DRL, &name) {
+    if let Some(s) = Dialect::Drl.lookup(&name) {
         return Ok(format!("built-in chip: {} ({})", builtin_signature(s), s.doc));
     }
     Err(ToolError::user(format!("no chip named '{name}'; call list_chips")))

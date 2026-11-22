@@ -120,3 +120,58 @@ fn exerciser_8080exer() {
 fn exerciser_8080exm() {
     exerciser("8080EXM.COM");
 }
+
+// ------------------------------------------------------------------------
+// The same programs on the pin-level 8080, compared instruction by
+// instruction with the simulator (accesses, T-states, registers).
+// ------------------------------------------------------------------------
+
+use drl_machines::cpm_pins::{PinOptions, run_com_pins};
+
+fn run_pins(name: &str, budget: u64, wait_states: u8) -> Option<String> {
+    let bytes = program(name)?;
+    let opts = PinOptions {
+        wait_states,
+        lockstep: true,
+    };
+    let r = run_com_pins(&bytes, budget, opts).unwrap_or_else(|d| panic!("{name}: {d:?}"));
+    println!(
+        "{name} on the pins: {} instructions, {} T-states",
+        r.instructions, r.cycles
+    );
+    assert_eq!(r.stop, Stop::WarmBoot, "{name} did not finish:\n{}", r.output);
+    Some(r.output)
+}
+
+#[test]
+fn cpudiag_on_the_pins() {
+    if let Some(out) = run_pins("TST8080.COM", 10_000_000, 0) {
+        assert!(out.contains("CPU IS OPERATIONAL"), "{out}");
+    }
+    if let Some(out) = run_pins("TST8080.COM", 10_000_000, 3) {
+        assert!(out.contains("CPU IS OPERATIONAL"), "with wait states: {out}");
+    }
+}
+
+#[test]
+fn preliminary_on_the_pins() {
+    if let Some(out) = run_pins("8080PRE.COM", 10_000_000, 1) {
+        assert!(out.contains("8080 Preliminary tests complete"), "{out}");
+    }
+}
+
+#[test]
+#[ignore = "long: run in release with --include-ignored"]
+fn supersoft_on_the_pins() {
+    if let Some(out) = run_pins("CPUTEST.COM", 1_000_000_000, 0) {
+        assert!(out.contains("CPU TESTS OK"), "{out}");
+    }
+}
+
+#[test]
+#[ignore = "very long: the whole exerciser at pin level"]
+fn exerciser_on_the_pins() {
+    if let Some(out) = run_pins("8080EXM.COM", 20_000_000_000, 0) {
+        assert!(out.contains("Tests complete") && !out.contains("ERROR"), "{out}");
+    }
+}

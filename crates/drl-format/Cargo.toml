@@ -8,6 +8,7 @@ repository.workspace = true
 
 [dependencies]
 drl-core.workspace = true
+drl-parts.workspace = true
 
 [lints]
 workspace = true
