@@ -160,6 +160,7 @@ programs against the reference model, also with its RAM clocked by `CLK`.
 | `drl cpm <file.com>` | run a CP/M program on the 8080 simulator |
 | `drl altair <tape> <loader.hex>` | boot an Altair 8800 and use its console |
 | `drl altair-disk <DBL.HEX> <disk.dsk>...` | boot CP/M from 8" disks on the Altair |
+| `drl imsai <mpu-a-rom.hex> <disk.dsk>...` | an IMSAI 8080 booting CP/M from its FIF |
 | `drl apple1 <wozmon.bin> [basic.bin]` | an Apple I with the Woz Monitor (and Integer BASIC) |
 | `drl trace <file> CHIP probes=... time=...` | logic analyzer: record probes, write a VCD, report timing problems |
 | `drl yosys <netlist.json> [MODULE] [CHIP]` | a Yosys JSON netlist as `.drl` |
@@ -228,6 +229,22 @@ The test programs are not in the repository: put them in
 `media/cpu_tests/` (ignored by git). The tests check each file's SHA-256
 and skip files that are missing. They come from the `cpu_tests` folder of
 [superzazu/8080](https://github.com/superzazu/8080).
+
+## IMSAI 8080
+
+![The IMSAI 8080 in DigitalRetroLogic, CP/M 2.2 booted from the FIF](docs/imsai.png)
+
+**IMSAI 8080** on the main menu opens the Altair's rival: the same 8080
+and S-100 bus, its own front panel (red and blue paddles in octal groups,
+the programmed output lamps at `OUT 0FFh`, the high address paddles read
+at `IN 0FFh`), a SIO-2 (8251) console at 02h/03h, the MPU-A's monitor and
+boot ROM at D800h, and the FIF floppy interface: the program builds a disk
+descriptor in memory and the FIF moves sectors by DMA (8" IBM 3740 disks,
+77 × 26 × 128 bytes). The ROM boots IMSAI CP/M 1.31 and CP/M 2.2:
+
+```bash
+drl imsai media/imsai/mpu-a-rom.hex media/imsai/cpm22.dsk
+```
 
 ## Apple I and the 6502 in transistors
 
@@ -303,7 +320,7 @@ drl table examples/logisim/half_adder.circ MAIN
 | `drl-engine-switch` | Switch-level (transistor) engine; the Visual 6502 netlist as a CPU |
 | `drl-check` | Truth tables, rule verification, test cases |
 | `drl-parts` | Primitives, 74xx TTL, 8080 family, 6502, memories, UARTs |
-| `drl-machines` | S-100 bus, cards, Altair 8800, Apple I, transaction tier |
+| `drl-machines` | S-100 bus, cards, Altair 8800 (88-DCDD floppy), IMSAI 8080 (FIF floppy), Apple I, transaction tier |
 | `drl-format` | `.drl` text format, projects, HEX/binary/media loaders |
 | `drl-import` | `.dbl`, Yosys JSON netlists, Logisim-evolution circuits |
 | `drl-cli` | `drl` command line |
@@ -333,6 +350,7 @@ Put your own images in a project's `media/` folder (ignored by git):
 | --- | --- | --- |
 | `media/altair/` | `8K BASIC Ver 3-2.tap`, `LDR8K32.HEX`; `DBL.HEX` (the disk boot PROM), `cpm22b-cpm22b23-56k.dsk` (CP/M 2.2B, from `8_inch_floppy/CPM/CPM 2.2/CPM 2.2B`) | Mike Douglas's archive, [deramp.com](https://deramp.com/altair.html) |
 | `media/cpu_tests/` | the 8080 test programs; `6502_functional_test.bin` | [superzazu/8080](https://github.com/superzazu/8080); [Klaus2m5/6502_65C02_functional_tests](https://github.com/Klaus2m5/6502_65C02_functional_tests) (GPL-3) |
+| `media/imsai/` | `mpu-a-rom.hex`, `cpm22.dsk`, `imsai-cpm13.dsk` | [udo-munk/z80pack](https://github.com/udo-munk/z80pack) `imsaisim` (ROMs and disk library); CP/M © Digital Research, IMSAI CP/M © IMSAI |
 | `media/apple1/` | `wozmon.bin` (256 bytes, FF00), `apple1basic.bin` (4 KiB, E000) | the Woz Monitor (from `wozmon.mon` in [jefftranter/6502](https://github.com/jefftranter/6502)), Integer BASIC (from [mist64/perfect6502](https://github.com/mist64/perfect6502)); © Apple |
 | `media/visual6502/` | `segdefs.js`, `transdefs.js`, `nodenames.js` | [trebonian/visual6502](https://github.com/trebonian/visual6502); © Greg James, Brian Silverman, Barry Silverman, CC BY-NC-SA 3.0 |
 

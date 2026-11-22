@@ -287,6 +287,8 @@ pub enum MenuChoice {
     Altair,
     /// Show the Apple I.
     Apple1,
+    /// Show the IMSAI 8080.
+    Imsai,
 }
 
 impl MainMenu {
@@ -375,6 +377,12 @@ impl MainMenu {
                         .clicked()
                     {
                         choice = Some(MenuChoice::Altair);
+                    }
+                    if ui
+                        .add_sized([260.0, 26.0], egui::Button::new(RichText::new("IMSAI 8080").size(16.0)))
+                        .clicked()
+                    {
+                        choice = Some(MenuChoice::Imsai);
                     }
                     if ui
                         .add_sized([260.0, 26.0], egui::Button::new(RichText::new("Apple I").size(16.0)))

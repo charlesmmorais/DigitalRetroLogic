@@ -10,4 +10,5 @@ pub mod apple1;
 pub mod cpm;
 pub mod cpm_pins;
 pub mod dcdd;
+pub mod imsai;
 pub mod sha256;

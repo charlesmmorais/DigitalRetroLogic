@@ -31,6 +31,10 @@ USAGE:
                                               EXAMINE FF00h, RUN (CP/M boots); type
                                               at the console. write: save the disks
                                               back to their files on exit
+  drl imsai <mpu-a-rom.hex> <disk.dsk>... [write]
+                                              an IMSAI 8080: the MPU-A ROM boots the
+                                              disks in the FIF (drives A-D); type at
+                                              the console. write: save the disks on exit
   drl apple1 <wozmon.bin> [basic.bin] [transistors=DIR]
                                               an Apple I: the Woz Monitor (and Integer
                                               BASIC at E000, start it with E000R);
@@ -260,6 +264,11 @@ fn run(args: &Args) -> Result<(), String> {
             let disks: Vec<&str> = disks.iter().copied().filter(|d| *d != "write").collect();
             altair_disk(prom, &disks, write)?;
         }
+        ["imsai", rom, disks @ ..] if !disks.is_empty() => {
+            let write = disks.last() == Some(&"write");
+            let disks: Vec<&str> = disks.iter().copied().filter(|d| *d != "write").collect();
+            imsai(rom, &disks, write)?;
+        }
         ["apple1", monitor, rest @ ..] if rest.len() <= 2 => {
             let mut basic = None;
             let mut netlist = None;
@@ -416,6 +425,124 @@ fn altair_disk(prom: &str, disks: &[&str], write: bool) -> Result<(), String> {
                 && drive.dirty
             {
                 std::fs::write(d, &drive.image).map_err(|e| format!("cannot write {d}: {e}"))?;
+                eprintln!("[saved {d}]");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Feeds stdin lines to a console at its prompts; shared by the disk
+/// machines' commands.
+struct Console {
+    rx: std::sync::mpsc::Receiver<Option<String>>,
+    pending: std::collections::VecDeque<String>,
+    eof: bool,
+    quiet: u32,
+    tail: Vec<u8>,
+}
+
+impl Console {
+    fn new() -> Console {
+        use std::io::BufRead;
+        let (tx, rx) = std::sync::mpsc::channel::<Option<String>>();
+        std::thread::spawn(move || {
+            for line in std::io::stdin().lock().lines() {
+                if tx.send(line.ok()).is_err() {
+                    return;
+                }
+            }
+            let _ = tx.send(None);
+        });
+        Console {
+            rx,
+            pending: std::collections::VecDeque::new(),
+            eof: false,
+            quiet: 0,
+            tail: Vec::new(),
+        }
+    }
+
+    /// Shows output; returns the next line to type (with RETURN), or `None`;
+    /// sets `done` when input has ended and the machine is quiet.
+    fn step(&mut self, output: &[u8], done: &mut bool) -> Result<Option<Vec<u8>>, String> {
+        use std::io::Write;
+        if output.is_empty() {
+            self.quiet = self.quiet.saturating_add(1);
+        } else {
+            self.quiet = 0;
+            let shown: Vec<u8> = output.iter().copied().filter(|&b| b != 0).collect();
+            self.tail.extend(&shown);
+            let cut = self.tail.len().saturating_sub(8);
+            self.tail.drain(..cut);
+            let mut out = std::io::stdout();
+            out.write_all(&shown).map_err(|e| e.to_string())?;
+            out.flush().map_err(|e| e.to_string())?;
+        }
+        while let Ok(line) = self.rx.try_recv() {
+            match line {
+                Some(l) => self.pending.push_back(l),
+                None => self.eof = true,
+            }
+        }
+        let text = String::from_utf8_lossy(&self.tail).trim_end().to_string();
+        let prompt = text.ends_with('>') || text.ends_with("Ok") || text.ends_with('?') || text.ends_with(':');
+        if (prompt && self.quiet > 20) || self.quiet > 300 {
+            if let Some(l) = self.pending.pop_front() {
+                self.quiet = 0;
+                let mut keys = l.into_bytes();
+                keys.push(0x0D);
+                return Ok(Some(keys));
+            }
+            if self.eof && self.quiet > 100 {
+                *done = true;
+            }
+        }
+        Ok(None)
+    }
+}
+
+fn imsai(rom: &str, disks: &[&str], write: bool) -> Result<(), String> {
+    use std::time::{Duration, Instant};
+
+    use drl_machines::altair::{Switch, hex_image};
+    use drl_machines::imsai::{CLOCK_HZ, Imsai, ROM_BASE};
+
+    let hex = std::fs::read_to_string(rom).map_err(|e| format!("cannot read {rom}: {e}"))?;
+    let (start, image) = hex_image(&hex)?;
+    if usize::from(start) != ROM_BASE {
+        return Err(format!("{rom} starts at {start:04X}h; the MPU-A ROM sits at D800h"));
+    }
+    let mut m = Imsai::new(Some(image));
+    for (n, d) in disks.iter().enumerate().take(4) {
+        let image = std::fs::read(d).map_err(|e| format!("cannot read {d}: {e}"))?;
+        m.fif.mount(n, image);
+    }
+    m.press(Switch::Run);
+    eprintln!(
+        "[IMSAI 8080: MPU-A ROM at D800h, {} disk(s) in the FIF; RUN]",
+        disks.len()
+    );
+    let mut con = Console::new();
+    let mut done = false;
+    while !done {
+        let t = Instant::now();
+        m.run(CLOCK_HZ / 100);
+        let out = m.take_output();
+        if let Some(keys) = con.step(&out, &mut done)? {
+            m.type_bytes(&keys);
+        }
+        if let Some(rest) = Duration::from_millis(10).checked_sub(t.elapsed()) {
+            std::thread::sleep(rest);
+        }
+    }
+    println!();
+    if write {
+        for (n, d) in disks.iter().enumerate().take(4) {
+            if m.fif.dirty[n]
+                && let Some(img) = &m.fif.drives[n]
+            {
+                std::fs::write(d, img).map_err(|e| format!("cannot write {d}: {e}"))?;
                 eprintln!("[saved {d}]");
             }
         }
