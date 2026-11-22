@@ -1,0 +1,94 @@
+# The MITS Altair 8800 at pin level, on an S-100 bus.
+#
+# S-100 lines used (Altair names; _N = active low):
+#   A:16            address
+#   DO:8, DI:8      data out of the CPU, data into the CPU (separate buses)
+#   PSYNC PDBIN PWR_N PWAIT PHLDA PINTE    CPU control
+#   SMEMR SINP SM1 SOUT SHLTA SSTACK SWO_N SINTA   latched status
+#   MWRITE          memory write, made on the front panel from SOUT and PWR_N
+#
+# Several cards drive DI through three-state buffers; pull-ups make an
+# undriven DI read FFh. The front panel here gives MWRITE and the sense
+# switches (IN 0FFh); its EXAMINE/DEPOSIT logic is not modelled at pin level.
+
+# 8800 CPU board: 8224 clock, 8080A, 8212 status latch.
+chip ALTAIR_CPU
+  in  DI:8, PRDY, XRDY, PINT_N, PHOLD_N, RESIN_N
+  out A:16, DO:8, PSYNC, PDBIN, PWR_N, PWAIT, PHLDA, PINTE
+  out SMEMR, SINP, SM1, SOUT, SHLTA, SSTACK, SWO_N, SINTA
+
+  clk = I8224(cpu.SYNC, RESIN_N, AND(PRDY, XRDY))
+  cpu = I8080(clk.PHI1, clk.PHI2, clk.RESET, clk.READY, NOT(PHOLD_N), NOT(PINT_N), DI)
+
+  # The 8212 holds the status byte from the strobe to the next one.
+  status = LATCH(cpu.DOUT, NOT(clk.STSTB_N))
+
+  A = cpu.A
+  DO = cpu.DOUT
+  PSYNC = cpu.SYNC
+  PDBIN = cpu.DBIN
+  PWR_N = cpu.WR_N
+  PWAIT = cpu.WAIT
+  PHLDA = cpu.HLDA
+  PINTE = cpu.INTE
+  SMEMR = status[7]
+  SINP = status[6]
+  SM1 = status[5]
+  SOUT = status[4]
+  SHLTA = status[3]
+  SSTACK = status[2]
+  SWO_N = status[1]
+  SINTA = status[0]
+end
+
+# 56 KiB of RAM from 0000h to DFFFh.
+chip MEM56K
+  in  A:16, DO:8, SMEMR, PDBIN, MWRITE
+  out DI:8
+  sel = NAND(A[15], A[14], A[13])
+  # Writes as MWRITE ends, with address and data still on the bus.
+  m = RAM(A, DO, sel, 0, NOT(MWRITE))
+  DI = TRISTATE(m, AND(sel, SMEMR, PDBIN))
+end
+
+# 88-2SIO: two 6850 ACIAs at 10h-13h (port A at 10h/11h is the console).
+chip SIO2
+  in  A:16, DO:8, SINP, SOUT, PDBIN, PWR_N
+  out DI:8
+  card = AND(NOT(A[7]), NOT(A[6]), NOT(A[5]), A[4], NOT(A[3]), NOT(A[2]))
+  rd = AND(SINP, PDBIN)
+  wr = AND(SOUT, NOT(PWR_N))
+  a = MC6850(DO, AND(card, NOT(A[1])), A[0], rd, wr)
+  b = MC6850(DO, AND(card, A[1]), A[0], rd, wr)
+  wire a.DOUT -> DI
+  wire b.DOUT -> DI
+end
+
+# The machine: CPU, memory and serial cards on the bus, and the front
+# panel's MWRITE and sense switches.
+chip ALTAIR_PINS
+  in  SENSE:8, RESIN_N
+  out DI:8, A:16, DO:8, PSYNC, PDBIN, SM1, PWAIT
+
+  cpu = ALTAIR_CPU(DI, 1, 1, 1, 1, RESIN_N)
+  mwrite = AND(NOT(cpu.SOUT), NOT(cpu.PWR_N))
+  mem = MEM56K(cpu.A, cpu.DO, cpu.SMEMR, cpu.PDBIN, mwrite)
+  sio = SIO2(cpu.A, cpu.DO, cpu.SINP, cpu.SOUT, cpu.PDBIN, cpu.PWR_N)
+
+  # Front panel: the sense switches answer IN 0FFh.
+  port_ff = AND(cpu.A[7], cpu.A[6], cpu.A[5], cpu.A[4], cpu.A[3], cpu.A[2], cpu.A[1], cpu.A[0])
+  sense = TRISTATE(SENSE, AND(cpu.SINP, cpu.PDBIN, port_ff))
+  up = PULLUP() with width=8
+
+  wire mem -> DI
+  wire sio -> DI
+  wire sense -> DI
+  wire up -> DI
+
+  A = cpu.A
+  DO = cpu.DO
+  PSYNC = cpu.PSYNC
+  PDBIN = cpu.PDBIN
+  SM1 = cpu.SM1
+  PWAIT = cpu.PWAIT
+end
