@@ -289,6 +289,8 @@ pub enum MenuChoice {
     Apple1,
     /// Show the IMSAI 8080.
     Imsai,
+    /// Show the PDP-8/E.
+    Pdp8,
 }
 
 impl MainMenu {
@@ -383,6 +385,12 @@ impl MainMenu {
                         .clicked()
                     {
                         choice = Some(MenuChoice::Imsai);
+                    }
+                    if ui
+                        .add_sized([260.0, 26.0], egui::Button::new(RichText::new("PDP-8/E").size(16.0)))
+                        .clicked()
+                    {
+                        choice = Some(MenuChoice::Pdp8);
                     }
                     if ui
                         .add_sized([260.0, 26.0], egui::Button::new(RichText::new("Apple I").size(16.0)))

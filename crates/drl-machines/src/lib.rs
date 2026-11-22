@@ -11,4 +11,5 @@ pub mod cpm;
 pub mod cpm_pins;
 pub mod dcdd;
 pub mod imsai;
+pub mod pdp8;
 pub mod sha256;

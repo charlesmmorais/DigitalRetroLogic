@@ -13,7 +13,7 @@ multi-phase clocks, real chips (74xx, 8080 family), and several levels of
 detail — transistor, gate, behavioral — interchangeable per chip and checked
 against each other.
 
-**Status:** phases 1–7 of the [roadmap](docs/DESIGN.md#13-roadmap) are
+**Status:** phases 1–8 of the [roadmap](docs/DESIGN.md#13-roadmap) are
 done. An Altair 8800 boots Altair 8K BASIC 3.2 from its front panel and
 paper tape, at transaction level (real time and faster) and at pin level on
 an S-100 bus, where its front panel is built from 74LS TTL parts. An
@@ -24,7 +24,9 @@ gate-level 8080, synthesised from a die-derived Verilog core, runs the CPU
 tests bus cycle for bus cycle like the pin-level one. The app has a circuit
 editor in the manner of DigitalBinaryLogic, drawing chips that are saved as
 `.drl` text. An Apple I runs the Woz Monitor and Integer BASIC, on a
-simulated 6502 or on the 6502's 3 510 transistors, switch by switch.
+simulated 6502 or on the 6502's 3 510 transistors, switch by switch. CP/M
+boots from 8" floppies on the Altair (88-DCDD) and on an IMSAI 8080 (FIF),
+and a PDP-8/E that passes DEC's instruction diagnostics runs FOCAL,1969.
 
 ## The editor
 
@@ -162,6 +164,7 @@ programs against the reference model, also with its RAM clocked by `CLK`.
 | `drl altair-disk <DBL.HEX> <disk.dsk>...` | boot CP/M from 8" disks on the Altair |
 | `drl imsai <mpu-a-rom.hex> <disk.dsk>...` | an IMSAI 8080 booting CP/M from its FIF |
 | `drl apple1 <wozmon.bin> [basic.bin]` | an Apple I with the Woz Monitor (and Integer BASIC) |
+| `drl pdp8 <tape.bin> [START] [K]` | a PDP-8/E running a BIN paper tape (FOCAL,1969) |
 | `drl trace <file> CHIP probes=... time=...` | logic analyzer: record probes, write a VCD, report timing problems |
 | `drl yosys <netlist.json> [MODULE] [CHIP]` | a Yosys JSON netlist as `.drl` |
 | `drl logisim <file.circ> [CIRCUIT]` | a Logisim-evolution circuit as `.drl` |
@@ -246,6 +249,25 @@ descriptor in memory and the FIF moves sectors by DMA (8" IBM 3740 disks,
 drl imsai media/imsai/mpu-a-rom.hex media/imsai/cpm22.dsk
 ```
 
+## PDP-8/E and FOCAL
+
+![The PDP-8/E in DigitalRetroLogic running FOCAL,1969](docs/pdp8.png)
+
+**PDP-8/E** on the main menu opens DEC's twelve-bit minicomputer: its
+front panel (address and data lamps with the register selector, the
+switch register keys, ADDR LOAD, EXTD ADDR, CLEAR, CONT, EXAM, HALT, SING
+STEP, DEP) and an ASR-33 teletype printing on paper. `drl-parts::pdp8`
+simulates the CPU with the KM8-E memory extension (up to 32K), the
+interrupt system and the KL8-E console; it passes DEC's MAINDEC-8E
+instruction diagnostics (instructions 1 and 2, the adder, random AND,
+TAD, ISZ and DCA), run as SIMH's validation script runs them. **Load
+FOCAL,1969** reads DEC's BIN tape and starts it:
+
+```bash
+drl pdp8 media/pdp8/dec-08-ajae-pb
+cargo test --release -p drl-machines --test pdp8_diags
+```
+
 ## Apple I and the 6502 in transistors
 
 ![The Apple I in DigitalRetroLogic running Integer BASIC](docs/apple1.png)
@@ -319,13 +341,13 @@ drl table examples/logisim/half_adder.circ MAIN
 | `drl-engine-bitpar` | 64-vector bit-parallel engine for verification |
 | `drl-engine-switch` | Switch-level (transistor) engine; the Visual 6502 netlist as a CPU |
 | `drl-check` | Truth tables, rule verification, test cases |
-| `drl-parts` | Primitives, 74xx TTL, 8080 family, 6502, memories, UARTs |
-| `drl-machines` | S-100 bus, cards, Altair 8800 (88-DCDD floppy), IMSAI 8080 (FIF floppy), Apple I, transaction tier |
+| `drl-parts` | Primitives, 74xx TTL, 8080 family, 6502, PDP-8/E, memories, UARTs |
+| `drl-machines` | S-100 bus, cards, Altair 8800 (88-DCDD floppy), IMSAI 8080 (FIF floppy), Apple I, PDP-8/E, transaction tier |
 | `drl-format` | `.drl` text format, projects, HEX/binary/media loaders |
 | `drl-import` | `.dbl`, Yosys JSON netlists, Logisim-evolution circuits |
 | `drl-cli` | `drl` command line |
 | `drl-mcp` | MCP server for AI models |
-| `drl-app` | egui app: the circuit editor; the Altair's front panel, terminal and logic analyzer; the Apple I |
+| `drl-app` | egui app: the circuit editor; the Altair, IMSAI 8080, PDP-8/E and Apple I with their panels and terminals; the logic analyzer |
 
 ## Build
 
@@ -351,6 +373,7 @@ Put your own images in a project's `media/` folder (ignored by git):
 | `media/altair/` | `8K BASIC Ver 3-2.tap`, `LDR8K32.HEX`; `DBL.HEX` (the disk boot PROM), `cpm22b-cpm22b23-56k.dsk` (CP/M 2.2B, from `8_inch_floppy/CPM/CPM 2.2/CPM 2.2B`) | Mike Douglas's archive, [deramp.com](https://deramp.com/altair.html) |
 | `media/cpu_tests/` | the 8080 test programs; `6502_functional_test.bin` | [superzazu/8080](https://github.com/superzazu/8080); [Klaus2m5/6502_65C02_functional_tests](https://github.com/Klaus2m5/6502_65C02_functional_tests) (GPL-3) |
 | `media/imsai/` | `mpu-a-rom.hex`, `cpm22.dsk`, `imsai-cpm13.dsk` | [udo-munk/z80pack](https://github.com/udo-munk/z80pack) `imsaisim` (ROMs and disk library); CP/M © Digital Research, IMSAI CP/M © IMSAI |
+| `media/pdp8/` | `dec-08-ajae-pb` (FOCAL,1969); `maindec-8e-d0ab-pb.bin` ... `d0gc` | [bitsavers.org](http://www.bitsavers.org/bits/DEC/pdp8/) (`From_Vince_Slyngstad/dec`); SIMH's `PDP8/tests/diags`; © DEC |
 | `media/apple1/` | `wozmon.bin` (256 bytes, FF00), `apple1basic.bin` (4 KiB, E000) | the Woz Monitor (from `wozmon.mon` in [jefftranter/6502](https://github.com/jefftranter/6502)), Integer BASIC (from [mist64/perfect6502](https://github.com/mist64/perfect6502)); © Apple |
 | `media/visual6502/` | `segdefs.js`, `transdefs.js`, `nodenames.js` | [trebonian/visual6502](https://github.com/trebonian/visual6502); © Greg James, Brian Silverman, Barry Silverman, CC BY-NC-SA 3.0 |
 

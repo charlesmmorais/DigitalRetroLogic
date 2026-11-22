@@ -10,6 +10,7 @@
 //!   session; `DRL_DEMO=cpm` boots CP/M from its 8" disk; `DRL_DEMO=analyzer` shows the logic analyzer; `DRL_ALTAIR=1`
 //!   opens the Altair. `DRL_MEDIA=<folder>` sets where tapes and loaders are
 //!   looked for (default `media/altair`).
+//! - `DRL_PDP8=1` opens the PDP-8/E; `DRL_DEMO=pdp8` also loads FOCAL,1969.
 //! - `DRL_IMSAI=1` opens the IMSAI 8080; `DRL_DEMO=imsai` also boots CP/M.
 //! - `DRL_APPLE1=1` opens the Apple I; `DRL_DEMO=apple1` also starts
 //!   Integer BASIC and types a program.
@@ -22,6 +23,7 @@ mod apple1_app;
 mod edit;
 mod imsai_app;
 mod panel;
+mod pdp8_app;
 mod screenshot;
 mod terminal;
 mod waveform;
@@ -35,6 +37,7 @@ enum Screen {
     Altair(Box<app::AltairApp>),
     Apple1(Box<apple1_app::Apple1App>),
     Imsai(Box<imsai_app::ImsaiApp>),
+    Pdp8(Box<pdp8_app::Pdp8App>),
 }
 
 struct Root {
@@ -54,6 +57,12 @@ impl Root {
         let altair = demo == "basic" || demo == "cpm" || demo == "analyzer" || std::env::var_os("DRL_ALTAIR").is_some();
         let screen = if altair {
             Screen::Altair(Box::new(app::AltairApp::new()))
+        } else if demo == "pdp8" || std::env::var_os("DRL_PDP8").is_some() {
+            let mut a = pdp8_app::Pdp8App::new();
+            if demo == "pdp8" {
+                a.demo();
+            }
+            Screen::Pdp8(Box::new(a))
         } else if demo == "imsai" || std::env::var_os("DRL_IMSAI").is_some() {
             let mut a = imsai_app::ImsaiApp::new();
             if demo == "imsai" {
@@ -93,6 +102,7 @@ impl eframe::App for Root {
                     Some(MenuChoice::Altair) => self.screen = Screen::Altair(Box::new(app::AltairApp::new())),
                     Some(MenuChoice::Apple1) => self.screen = Screen::Apple1(Box::new(apple1_app::Apple1App::new())),
                     Some(MenuChoice::Imsai) => self.screen = Screen::Imsai(Box::new(imsai_app::ImsaiApp::new())),
+                    Some(MenuChoice::Pdp8) => self.screen = Screen::Pdp8(Box::new(pdp8_app::Pdp8App::new())),
                     None => {}
                 }
                 false
@@ -107,6 +117,10 @@ impl eframe::App for Root {
                 a.back
             }
             Screen::Imsai(a) => {
+                a.show(ui);
+                a.back
+            }
+            Screen::Pdp8(a) => {
                 a.show(ui);
                 a.back
             }

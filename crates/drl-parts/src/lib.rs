@@ -23,6 +23,7 @@ pub mod i8224;
 pub mod i8228;
 pub mod mc6850;
 pub mod mos6502;
+pub mod pdp8;
 
 const fn part(m: &'static ModelSpec) -> Spec {
     Spec {

@@ -35,6 +35,11 @@ USAGE:
                                               an IMSAI 8080: the MPU-A ROM boots the
                                               disks in the FIF (drives A-D); type at
                                               the console. write: save the disks on exit
+  drl pdp8 <tape.bin> [START] [K]
+                                              a PDP-8/E: the BIN tape loaded, started at
+                                              START (octal, default 200), K words of
+                                              memory in K (default 8); type at the
+                                              teletype (FOCAL,1969: dec-08-ajae-pb)
   drl apple1 <wozmon.bin> [basic.bin] [transistors=DIR]
                                               an Apple I: the Woz Monitor (and Integer
                                               BASIC at E000, start it with E000R);
@@ -269,6 +274,17 @@ fn run(args: &Args) -> Result<(), String> {
             let disks: Vec<&str> = disks.iter().copied().filter(|d| *d != "write").collect();
             imsai(rom, &disks, write)?;
         }
+        ["pdp8", tape, rest @ ..] if rest.len() <= 2 => {
+            let start = match rest.first() {
+                Some(s) => u16::from_str_radix(s, 8).map_err(|_| format!("'{s}' is not an octal address"))?,
+                None => 0o200,
+            };
+            let k: usize = match rest.get(1) {
+                Some(k) => k.parse().map_err(|_| format!("'{k}' is not a memory size in K"))?,
+                None => 8,
+            };
+            pdp8(tape, start, k)?;
+        }
         ["apple1", monitor, rest @ ..] if rest.len() <= 2 => {
             let mut basic = None;
             let mut netlist = None;
@@ -486,7 +502,12 @@ impl Console {
             }
         }
         let text = String::from_utf8_lossy(&self.tail).trim_end().to_string();
-        let prompt = text.ends_with('>') || text.ends_with("Ok") || text.ends_with('?') || text.ends_with(':');
+        // CP/M's A>, BASIC's Ok, FOCAL's *, a question.
+        let prompt = text.ends_with('>')
+            || text.ends_with("Ok")
+            || text.ends_with('?')
+            || text.ends_with(':')
+            || text.ends_with('*');
         if (prompt && self.quiet > 20) || self.quiet > 300 {
             if let Some(l) = self.pending.pop_front() {
                 self.quiet = 0;
@@ -546,6 +567,40 @@ fn imsai(rom: &str, disks: &[&str], write: bool) -> Result<(), String> {
                 eprintln!("[saved {d}]");
             }
         }
+    }
+    Ok(())
+}
+
+fn pdp8(tape: &str, start: u16, k: usize) -> Result<(), String> {
+    use std::time::{Duration, Instant};
+
+    use drl_machines::pdp8::Machine;
+
+    let bytes = std::fs::read(tape).map_err(|e| format!("cannot read {tape}: {e}"))?;
+    let mut m = Machine::new(k.clamp(4, 32));
+    let n = m.load_tape(&bytes)?;
+    m.start(start & 0o7777);
+    eprintln!(
+        "[PDP-8/E, {}K: {n} words from {tape}, started at {start:04o}]",
+        k.clamp(4, 32)
+    );
+    let mut con = Console::new();
+    let mut done = false;
+    while !done && !m.cpu.halted {
+        let t = Instant::now();
+        m.run_for(10_000_000);
+        let out = m.take_output();
+        if let Some(keys) = con.step(out.as_bytes(), &mut done)? {
+            let line: String = keys.iter().map(|&b| char::from(b)).collect();
+            m.type_str(&line.replace('\r', "\n"));
+        }
+        if let Some(rest) = Duration::from_millis(10).checked_sub(t.elapsed()) {
+            std::thread::sleep(rest);
+        }
+    }
+    println!();
+    if m.cpu.halted {
+        eprintln!("[halted at {}:{:04o}]", m.cpu.if_, m.cpu.pc);
     }
     Ok(())
 }
