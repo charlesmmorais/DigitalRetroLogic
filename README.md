@@ -13,11 +13,12 @@ multi-phase clocks, real chips (74xx, 8080 family), and several levels of
 detail — transistor, gate, behavioral — interchangeable per chip and checked
 against each other.
 
-**Status:** phase 1 of the [roadmap](docs/DESIGN.md#13-roadmap) is done:
-the signal model, the compiled and bit-parallel engines, the `.drl`
-format, the `drl` command line and the `drl-mcp` server. Next: an Intel
-8080 (instruction-set simulator, then pin level) and the Altair 8800, whose
-first milestone is Altair BASIC from its front panel and terminal.
+**Status:** phases 1 and 2 of the [roadmap](docs/DESIGN.md#13-roadmap) are
+done: the signal model, the compiled and bit-parallel engines, the `.drl`
+format, the `drl` command line, the `drl-mcp` server, and an Intel 8080
+instruction-set simulator that passes the classic 8080 test programs. Next:
+the 8080 at pin level (T-states, φ1/φ2, 8224, 8228) and the Altair 8800,
+whose first milestone is Altair BASIC from its front panel and terminal.
 
 ## Circuits as text (`.drl`)
 
@@ -56,6 +57,7 @@ programs against the reference model, also with its RAM clocked by `CLK`.
 | `drl stats <file> CHIP` | size of the flattened netlist |
 | `drl chips`, `drl import <file>`, `drl export CHIP` | a project's chips (`-p PROJECT`) |
 | `drl new NAME`, `drl projects` | create and list projects |
+| `drl cpm <file.com>` | run a CP/M program on the 8080 simulator |
 
 ```bash
 cargo run -p drl-cli -- verify examples/drl/basics.drl ADD8 "S + 256*COUT == X + Y + CIN"
@@ -69,11 +71,29 @@ Projects live in `Documents/DigitalRetroLogic/Projects` (Windows) or
 `drl-mcp` lets an AI model design, check, test and save circuits, with the
 tools of DBL's `dbl-mcp`. Setup: [docs/MCP.md](docs/MCP.md).
 
+## Intel 8080
+
+`drl-parts::i8080` is an instruction-set simulator of the 8080 with the
+real chip's flags and T-state counts. It passes Microcosm's CPUDIAG,
+8080PRE, SuperSoft's CPUTEST and both instruction exercisers (8080EXER and
+8080EXM: all 25 CRC groups), run under a minimal CP/M:
+
+```bash
+drl cpm media/cpu_tests/TST8080.COM
+cargo test --release -p drl-machines --test cpu_tests -- --include-ignored
+```
+
+The test programs are not in the repository: put them in
+`media/cpu_tests/` (ignored by git). The tests check each file's SHA-256
+and skip files that are missing. They come from the `cpu_tests` folder of
+[superzazu/8080](https://github.com/superzazu/8080).
+
 ## Speed
 
 | Measure | Result |
 | --- | --- |
 | B8 ALU (`ALU8`), all 1 048 576 inputs against its rule | about 3 s (release), bit-parallel |
+| 8080 simulator, 8080EXER (2.9 G instructions, 23.8 G T-states) | about 15 s: about 800 times a 2 MHz 8080 |
 | B8 computer, all NAND gates (1 888 gates, 2 463 nets) | about 11 000 clock cycles/s (`cargo run --release -p drl-import --example b8_speed`) |
 
 (Development machine; numbers vary.)

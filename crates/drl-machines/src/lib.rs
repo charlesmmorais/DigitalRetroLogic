@@ -1,5 +1,9 @@
-//! Buses, backplanes, cards and machines: the S-100 bus, the Altair 8800
-//! and its cards, and the transaction tier that runs them in real time.
+//! Machines: buses, backplanes, cards and whole computers (the Altair 8800
+//! next, see `docs/DESIGN.md`).
 //!
-//! See `docs/DESIGN.md` for the design; this crate is a skeleton so far.
+//! So far: [`cpm`], just enough CP/M to run the 8080 test programs, and
+//! [`sha256`] to check user-supplied images.
 #![forbid(unsafe_code)]
+
+pub mod cpm;
+pub mod sha256;

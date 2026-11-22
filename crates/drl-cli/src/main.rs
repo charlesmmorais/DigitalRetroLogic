@@ -23,6 +23,8 @@ USAGE:
   drl export CHIP -p PROJECT                  a project chip's source
   drl new NAME                                create a project
   drl projects                                list projects
+  drl cpm <file.com> [MAX_INSTRUCTIONS]       run a CP/M .COM program on the 8080
+                                              simulator (BDOS console output only)
 
 OPTIONS:
   -p, --project NAME   project whose chips the file may use
@@ -204,6 +206,25 @@ fn run(args: &Args) -> Result<(), String> {
             for p in project::list(&args.projects_dir) {
                 println!("{p}");
             }
+        }
+        ["cpm", file, rest @ ..] if rest.len() <= 1 => {
+            let max: u64 = match rest.first() {
+                Some(n) => n
+                    .parse()
+                    .map_err(|_| format!("'{n}' is not a number of instructions"))?,
+                None => 50_000_000_000,
+            };
+            let bytes = std::fs::read(file).map_err(|e| format!("cannot read {file}: {e}"))?;
+            let r = drl_machines::cpm::run_com(&bytes, max)?;
+            print!("{}", r.output);
+            eprintln!(
+                "\n[{:?}: {} instructions, {} T-states = {:.1} s on a 2 MHz 8080; sha256 {}]",
+                r.stop,
+                r.instructions,
+                r.cycles,
+                r.cycles as f64 / 2e6,
+                drl_machines::sha256::hex(&bytes)
+            );
         }
         _ => return Err(format!("unknown command\n\n{HELP}")),
     }
