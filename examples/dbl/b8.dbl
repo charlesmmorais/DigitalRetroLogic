@@ -1,0 +1,258 @@
+# B8: a small 8-bit computer with an Altair-like front panel.
+# Needs gates, wide, arithmetic and storage (import those first).
+# Specification and programs: docs/B8.md.
+
+# ---- Decoders ----
+
+# One-hot 2-to-4 decoder: line A1 A0 is EN, the others 0.
+chip DEC2
+  in  A1, A0, EN
+  out Y3, Y2, Y1, Y0
+  n1 = NOT(A1)
+  n0 = NOT(A0)
+  Y3 = AND3(A1, A0, EN)
+  Y2 = AND3(A1, n0, EN)
+  Y1 = AND3(n1, A0, EN)
+  Y0 = AND3(n1, n0, EN)
+end
+
+# One-hot 4-to-16 decoder: Y == 1 << X.
+chip DEC4
+  in  X:4
+  out Y:16
+  x = 4-1BIT(X)
+  h = DEC2(x."OUT 3", x."OUT 2", 1)
+  g3 = DEC2(x."OUT 1", x."OUT 0", h.Y3)
+  g2 = DEC2(x."OUT 1", x."OUT 0", h.Y2)
+  g1 = DEC2(x."OUT 1", x."OUT 0", h.Y1)
+  g0 = DEC2(x."OUT 1", x."OUT 0", h.Y0)
+  Y = 4-16BIT(1-4BIT(g3.Y3, g3.Y2, g3.Y1, g3.Y0), 1-4BIT(g2.Y3, g2.Y2, g2.Y1, g2.Y0),
+              1-4BIT(g1.Y3, g1.Y2, g1.Y1, g1.Y0), 1-4BIT(g0.Y3, g0.Y2, g0.Y1, g0.Y0))
+end
+
+# Segments a..g of a hex digit (0-9, A, b, C, d, E, F). Each segment is off
+# for a few digits: it is the NOR of those decoder lines.
+chip HEX7
+  in  X:4
+  out A, B, C, D, E, F, G
+  y = 16-4BIT(DEC4(X))
+  q3 = 4-1BIT(y."OUT 3")
+  q2 = 4-1BIT(y."OUT 2")
+  q1 = 4-1BIT(y."OUT 1")
+  q0 = 4-1BIT(y."OUT 0")
+  d0 = q0."OUT 0"
+  d1 = q0."OUT 1"
+  d2 = q0."OUT 2"
+  d3 = q0."OUT 3"
+  d4 = q1."OUT 0"
+  d5 = q1."OUT 1"
+  d6 = q1."OUT 2"
+  d7 = q1."OUT 3"
+  d9 = q2."OUT 1"
+  dA = q2."OUT 2"
+  dB = q2."OUT 3"
+  dC = q3."OUT 0"
+  dD = q3."OUT 1"
+  dE = q3."OUT 2"
+  dF = q3."OUT 3"
+  A = NOR(OR(d1, d4), OR(dB, dD))
+  B = NOR(OR3(d5, d6, dB), OR3(dC, dE, dF))
+  C = NOR(OR(d2, dC), OR(dE, dF))
+  D = NOR(OR3(d1, d4, d7), OR(dA, dF))
+  E = NOR(OR3(d1, d3, d4), OR3(d5, d7, d9))
+  F = NOR(OR3(d1, d2, d3), OR(d7, dD))
+  G = NOR(OR(d0, d1), OR(d7, dC))
+end
+
+# ---- Arithmetic and logic ----
+
+# OP (bit 3 ignored): 0 pass B, 1 add, 2 subtract, 3 and, 4 or, 5 xor,
+# 6 and 7 pass B. C is the carry of an add, the borrow of a subtract, and
+# 0 otherwise. Z is 1 when R is 0.
+chip ALU8
+  in  A:8, B:8, OP:4
+  out R:8, C, Z
+  o = 4-1BIT(OP)
+  o2 = o."OUT 2"
+  o1 = o."OUT 1"
+  o0 = o."OUT 0"
+  add = AND3(NOT(o2), NOT(o1), o0)
+  sub = AND3(NOT(o2), o1, NOT(o0))
+  # A - B = A + NOT(B) + 1; the carry out is NOT borrow.
+  s = ADD8(A, MUX8(sub, B, NOT8(B)), sub)
+  g0 = MUX4_8(o1, o0, B, s.S, s.S, AND8(A, B))
+  g1 = MUX4_8(o1, o0, OR8(A, B), XOR8(A, B), B, B)
+  r = MUX8(o2, g0, g1)
+  R = r
+  C = AND(OR(add, sub), XOR(s.COUT, sub))
+  Z = ZERO8(r)
+end
+
+# ---- Control ----
+
+# Decodes an opcode (the high nibble of the instruction) into control lines.
+# Opcodes: 0 NOP, 1 LDA, 2 STA, 3 ADD, 4 SUB, 5 AND, 6 OR, 7 XOR, 8 LDI,
+# 9 ADI, A JMP, B JZ, C JC, D OUT, E IN, F HLT.
+chip CONTROL
+  in  OP:4, Z, C
+  out LOADA, ALU:4, IMM, SW, STORE, JUMP, OUT, HLT
+  y = 16-4BIT(DEC4(OP))
+  q3 = 4-1BIT(y."OUT 3")
+  q2 = 4-1BIT(y."OUT 2")
+  q1 = 4-1BIT(y."OUT 1")
+  q0 = 4-1BIT(y."OUT 0")
+  nop = q0."OUT 0"
+  sta = q0."OUT 2"
+  add = q0."OUT 3"
+  sub = q1."OUT 0"
+  and = q1."OUT 1"
+  or  = q1."OUT 2"
+  xor = q1."OUT 3"
+  ldi = q2."OUT 0"
+  adi = q2."OUT 1"
+  jmp = q2."OUT 2"
+  jz  = q2."OUT 3"
+  jc  = q3."OUT 0"
+  out = q3."OUT 1"
+  in  = q3."OUT 2"
+  hlt = q3."OUT 3"
+  # Every instruction but these seven writes A (and the flags).
+  LOADA = NOR(OR3(nop, sta, jmp), OR3(OR(jz, jc), out, hlt))
+  ALU = 1-4BIT(0, OR(or, xor), OR(sub, and), OR(OR(add, and), OR(xor, adi)))
+  IMM = OR(ldi, adi)
+  SW = in
+  STORE = sta
+  JUMP = OR3(jmp, AND(jz, Z), AND(jc, C))
+  OUT = out
+  HLT = hlt
+end
+
+# P is 1 for exactly one clock cycle after B is pressed, however long B is
+# held: the press is sampled on a rising edge and compared with the cycle
+# before.
+chip ONESHOT
+  in  B, CLK
+  out P
+  b1 = DFF(B, CLK)
+  b2 = DFF(b1, CLK)
+  P = AND(b1, NOT(b2))
+end
+
+# ---- The processor ----
+
+# Every instruction is two bytes, opcode then operand, and takes three
+# clock cycles: T0 fetches the opcode into IR, T1 the operand into OP (both
+# from M[PC], PC + 1), T2 executes. The panel inputs (*_P, one-cycle
+# pulses) act only while the processor is stopped.
+chip B8_CORE
+  in  CLK, RESET, MEM:8, SW:8, ADDR_SW:8, RUN_P, STOP_P, STEP_P, EXAM_P, DEP_P
+  out ADDR:8, WDATA:8, WRITE, PC:8, A:8, OUT:8, OUTSTB, RUNNING, Z, C, T:4
+
+  # State
+  run  = REG1(run_d, 1, RESET, CLK)
+  step = REG1(step_d, 1, RESET, CLK)
+  t0   = REG1(is0, active, RESET, CLK)
+  t1   = REG1(t0, active, RESET, CLK)
+  ir   = REG8(MEM, f0, RESET, CLK)
+  op   = REG8(MEM, f1, RESET, CLK)
+  a    = REG8(alu.R, la, RESET, CLK)
+  z    = REG1(alu.Z, la, RESET, CLK)
+  c    = REG1(alu.C, la, RESET, CLK)
+  outr = REG8(a, lo, RESET, CLK)
+  pc   = REG8(pc_d, 1, RESET, CLK)
+
+  # Phases: T goes 0, 1, 2, 0... while running or stepping.
+  active = OR(run, step)
+  idle = NOT(active)
+  is0 = NOR(t0, t1)
+  f0 = AND(active, is0)
+  f1 = AND(active, t0)
+  ex = AND(active, t1)
+
+  # Decode and execute
+  irn = 8-4BIT(ir)
+  ctl = CONTROL(irn."OUT 1", z, c)
+  la = AND(ex, ctl.LOADA)
+  lo = AND(ex, ctl.OUT)
+  bsrc = MUX8(ctl.SW, MUX8(ctl.IMM, MEM, op), SW)
+  alu = ALU8(a, bsrc, ctl.ALU)
+
+  # Panel: EXAMINE loads PC from the address switches; DEPOSIT writes the
+  # data switches into M[PC] and moves PC on.
+  exam = AND(EXAM_P, idle)
+  dep = AND(DEP_P, idle)
+
+  # Program counter
+  jump = AND(ex, ctl.JUMP)
+  inc = INC8(pc, OR3(f0, f1, dep))
+  pc_d = MUX8(OR(jump, exam), inc.Y, MUX8(exam, op, ADDR_SW))
+
+  # Run control: RUN starts, STOP and HLT stop; STEP runs one instruction.
+  halt = AND(ex, ctl.HLT)
+  run_d = AND(OR(run, RUN_P), NOR(STOP_P, halt))
+  step_d = AND(OR(step, AND(STEP_P, NOT(run))), NOT(ex))
+
+  # Memory: the operand addresses it while executing, PC otherwise.
+  ADDR = MUX8(ex, pc, op)
+  WDATA = MUX8(dep, a, SW)
+  WRITE = OR(AND(ex, ctl.STORE), dep)
+
+  PC = pc
+  A = a
+  OUT = outr
+  OUTSTB = lo
+  RUNNING = active
+  Z = z
+  C = c
+  T = 1-4BIT(0, 0, t1, t0)
+end
+
+# The processor with its memory, terminal and panel pulses. The buttons are
+# levels (1 while held). RAM and terminal are clocked by NOT(CLK): they act in
+# the middle of a cycle, after the registers have settled.
+chip B8_SYS
+  in  CLK, RESET, RUN, STOP, STEP, EXAMINE, DEPOSIT, ADDR_SW:8, DATA_SW:8
+  out PC:8, DATA:8, A:8, OUT:8, RUNNING, Z, C
+  core = B8_CORE(CLK, RESET, mem, DATA_SW, ADDR_SW,
+                 ONESHOT(RUN, CLK), ONESHOT(STOP, CLK), ONESHOT(STEP, CLK),
+                 ONESHOT(EXAMINE, CLK), ONESHOT(DEPOSIT, CLK))
+  nclk = NOT(CLK)
+  mem = RAM(8-16BIT(0, core.ADDR), core.WDATA, core.WRITE, _, nclk)
+  tty = TERMINAL(core.A, core.OUTSTB, 0, RESET, nclk)
+  PC = core.PC
+  DATA = mem
+  A = core.A
+  OUT = core.OUT
+  RUNNING = core.RUNNING
+  Z = core.Z
+  C = core.C
+end
+
+# Two hex digits of a byte.
+chip HEX2
+  in  X:8
+  x = 8-4BIT(X)
+  hi = HEX7(x."OUT 1")
+  lo = HEX7(x."OUT 0")
+  SEG7(hi.A, hi.B, hi.C, hi.D, hi.E, hi.F, hi.G)
+  SEG7(lo.A, lo.B, lo.C, lo.D, lo.E, lo.F, lo.G)
+end
+
+# The front panel: switches are the chip's inputs; the clock, buttons,
+# displays and the terminal are on its face.
+chip B8
+  in  ADDR_SW:8, DATA_SW:8
+  clk = CLOCK()
+  run = BUTTON()
+  stop = BUTTON()
+  step = BUTTON()
+  examine = BUTTON()
+  deposit = BUTTON()
+  reset = BUTTON()
+  sys = B8_SYS(clk, reset, run, stop, step, examine, deposit, ADDR_SW, DATA_SW)
+  running = LED(sys.RUNNING)
+  pc = HEX2(sys.PC)
+  data = HEX2(sys.DATA)
+  a = HEX2(sys.A)
+  out = HEX2(sys.OUT)
+end

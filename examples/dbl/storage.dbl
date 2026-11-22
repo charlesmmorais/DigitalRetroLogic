@@ -1,0 +1,97 @@
+# Latches, flip-flops, registers and a counter.
+# Needs examples/gates.dbl, wide.dbl and arithmetic.dbl.
+#
+# Clocking: every register here takes its input when CLK rises from 0 to 1.
+# Keep inputs steady while CLK is 1; change them while it is 0. To test one,
+# call test_circuit with clock set to CLK: each case is then a full cycle.
+
+# Active-low set/reset latch: S = 0 sets Q, R = 0 clears it, both 1 hold.
+chip SR_LATCH
+  in  S, R
+  out Q, NQ
+  q  = NAND(S, nq)
+  nq = NAND(R, q)
+  Q  = q
+  NQ = nq
+end
+
+# Q follows D while EN is 1 and holds while EN is 0.
+chip D_LATCH
+  in  D, EN
+  out Q
+  s  = NAND(D, EN)
+  r  = NAND(NOT(D), EN)
+  q  = NAND(s, nq)
+  nq = NAND(r, q)
+  Q  = q
+end
+
+# Master-slave flip-flop: the master follows D while CLK is 0; when CLK
+# rises the master closes and the slave shows what it held.
+chip DFF
+  in  D, CLK
+  out Q
+  master = D_LATCH(D, NOT(CLK))
+  Q = D_LATCH(master, CLK)
+end
+
+# One register bit. On the rising edge: RESET clears it, else LOAD takes D,
+# else it keeps its value.
+chip REG1
+  in  D, LOAD, RESET, CLK
+  out Q
+  d = AND(MUX(LOAD, q, D), NOT(RESET))
+  q = DFF(d, CLK)
+  Q = q
+end
+
+chip REG4
+  in  D:4, LOAD, RESET, CLK
+  out Q:4
+  d = 4-1BIT(D)
+  Q = 1-4BIT(REG1(d."OUT 3", LOAD, RESET, CLK), REG1(d."OUT 2", LOAD, RESET, CLK),
+             REG1(d."OUT 1", LOAD, RESET, CLK), REG1(d."OUT 0", LOAD, RESET, CLK))
+end
+
+chip REG8
+  in  D:8, LOAD, RESET, CLK
+  out Q:8
+  d = 8-4BIT(D)
+  Q = 4-8BIT(REG4(d."OUT 1", LOAD, RESET, CLK), REG4(d."OUT 0", LOAD, RESET, CLK))
+end
+
+chip REG16
+  in  D:16, LOAD, RESET, CLK
+  out Q:16
+  d = 16-8BIT(D)
+  Q = 8-16BIT(REG8(d."OUT 1", LOAD, RESET, CLK), REG8(d."OUT 0", LOAD, RESET, CLK))
+end
+
+# 16-bit counter (a program counter). On the rising edge: RESET clears it,
+# else LOAD takes D, else INC adds 1 (wrapping), else it holds.
+chip COUNTER16
+  in  D:16, LOAD, INC, RESET, CLK
+  out Q:16
+  inc = INC16(q, INC)
+  next = MUX16(LOAD, inc.Y, D)
+  q = REG16(next, 1, RESET, CLK)
+  Q = q
+end
+
+chip REG12
+  in  D:12, LOAD, RESET, CLK
+  out Q:12
+  d = 12-4BIT(D)
+  Q = 4-12BIT(REG4(d."OUT 2", LOAD, RESET, CLK), REG4(d."OUT 1", LOAD, RESET, CLK),
+              REG4(d."OUT 0", LOAD, RESET, CLK))
+end
+
+# 12-bit counter (a program counter for 4 KiB): as COUNTER16.
+chip COUNTER12
+  in  D:12, LOAD, INC, RESET, CLK
+  out Q:12
+  inc = INC12(q, INC)
+  next = MUX12(LOAD, inc.Y, D)
+  q = REG12(next, 1, RESET, CLK)
+  Q = q
+end

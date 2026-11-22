@@ -1,6 +1,6 @@
 [package]
 name = "drl-import"
-description = "Importers into DigitalRetroLogic: .dbl, .dtl, Yosys JSON, Logisim"
+description = "Importers into DigitalRetroLogic: .dbl (DigitalBinaryLogic) now; Yosys JSON and Logisim later"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,6 +9,10 @@ repository.workspace = true
 [dependencies]
 drl-core.workspace = true
 drl-format.workspace = true
+
+[dev-dependencies]
+drl-check.workspace = true
+drl-engine-compiled.workspace = true
 
 [lints]
 workspace = true

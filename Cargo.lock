@@ -64,7 +64,9 @@ dependencies = [
 name = "drl-import"
 version = "0.1.0"
 dependencies = [
+ "drl-check",
  "drl-core",
+ "drl-engine-compiled",
  "drl-format",
 ]
 

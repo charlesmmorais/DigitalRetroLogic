@@ -1,0 +1,70 @@
+# Basic gates, built from NAND alone.
+#
+# Every other chip in the examples is built on these. Check them with:
+#   dbl table examples/gates.dbl XOR
+#   dbl verify examples/gates.dbl MUX "OUT == select(SEL, B, A)"
+
+chip NOT
+  in  IN
+  out OUT
+  OUT = NAND(IN, IN)
+end
+
+chip AND
+  in  A, B
+  out OUT
+  OUT = NOT(NAND(A, B))
+end
+
+chip OR
+  in  A, B
+  out OUT
+  OUT = NAND(NOT(A), NOT(B))
+end
+
+chip NOR
+  in  A, B
+  out OUT
+  OUT = NOT(OR(A, B))
+end
+
+# Four NANDs: the classic construction.
+chip XOR
+  in  A, B
+  out OUT
+  n = NAND(A, B)
+  OUT = NAND(NAND(A, n), NAND(B, n))
+end
+
+chip XNOR
+  in  A, B
+  out OUT
+  OUT = NOT(XOR(A, B))
+end
+
+chip AND3
+  in  A, B, C
+  out OUT
+  OUT = AND(AND(A, B), C)
+end
+
+chip OR3
+  in  A, B, C
+  out OUT
+  OUT = OR(OR(A, B), C)
+end
+
+# OUT = A when SEL is 0, B when SEL is 1.
+chip MUX
+  in  SEL, A, B
+  out OUT
+  OUT = NAND(NAND(A, NOT(SEL)), NAND(B, SEL))
+end
+
+# Routes IN to A when SEL is 0, to B when SEL is 1; the other output is 0.
+chip DEMUX
+  in  SEL, IN
+  out A, B
+  A = AND(IN, NOT(SEL))
+  B = AND(IN, SEL)
+end

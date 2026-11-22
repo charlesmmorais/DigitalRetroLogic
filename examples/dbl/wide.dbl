@@ -1,0 +1,125 @@
+# Bitwise gates and multiplexers on 4, 8 and 16 bits.
+# Needs examples/gates.dbl. Each width is built from the one below it.
+
+chip NOT4
+  in  X:4
+  out Y:4
+  x = 4-1BIT(X)
+  Y = 1-4BIT(NOT(x."OUT 3"), NOT(x."OUT 2"), NOT(x."OUT 1"), NOT(x."OUT 0"))
+end
+
+chip AND4
+  in  X:4, Y:4
+  out Z:4
+  x = 4-1BIT(X)
+  y = 4-1BIT(Y)
+  Z = 1-4BIT(AND(x."OUT 3", y."OUT 3"), AND(x."OUT 2", y."OUT 2"),
+             AND(x."OUT 1", y."OUT 1"), AND(x."OUT 0", y."OUT 0"))
+end
+
+chip OR4
+  in  X:4, Y:4
+  out Z:4
+  x = 4-1BIT(X)
+  y = 4-1BIT(Y)
+  Z = 1-4BIT(OR(x."OUT 3", y."OUT 3"), OR(x."OUT 2", y."OUT 2"),
+             OR(x."OUT 1", y."OUT 1"), OR(x."OUT 0", y."OUT 0"))
+end
+
+chip XOR4
+  in  X:4, Y:4
+  out Z:4
+  x = 4-1BIT(X)
+  y = 4-1BIT(Y)
+  Z = 1-4BIT(XOR(x."OUT 3", y."OUT 3"), XOR(x."OUT 2", y."OUT 2"),
+             XOR(x."OUT 1", y."OUT 1"), XOR(x."OUT 0", y."OUT 0"))
+end
+
+# Y = A when SEL is 0, B when SEL is 1.
+chip MUX4
+  in  SEL, A:4, B:4
+  out Y:4
+  a = 4-1BIT(A)
+  b = 4-1BIT(B)
+  Y = 1-4BIT(MUX(SEL, a."OUT 3", b."OUT 3"), MUX(SEL, a."OUT 2", b."OUT 2"),
+             MUX(SEL, a."OUT 1", b."OUT 1"), MUX(SEL, a."OUT 0", b."OUT 0"))
+end
+
+chip NOT8
+  in  X:8
+  out Y:8
+  x = 8-4BIT(X)
+  Y = 4-8BIT(NOT4(x."OUT 1"), NOT4(x."OUT 0"))
+end
+
+chip AND8
+  in  X:8, Y:8
+  out Z:8
+  x = 8-4BIT(X)
+  y = 8-4BIT(Y)
+  Z = 4-8BIT(AND4(x."OUT 1", y."OUT 1"), AND4(x."OUT 0", y."OUT 0"))
+end
+
+chip OR8
+  in  X:8, Y:8
+  out Z:8
+  x = 8-4BIT(X)
+  y = 8-4BIT(Y)
+  Z = 4-8BIT(OR4(x."OUT 1", y."OUT 1"), OR4(x."OUT 0", y."OUT 0"))
+end
+
+chip XOR8
+  in  X:8, Y:8
+  out Z:8
+  x = 8-4BIT(X)
+  y = 8-4BIT(Y)
+  Z = 4-8BIT(XOR4(x."OUT 1", y."OUT 1"), XOR4(x."OUT 0", y."OUT 0"))
+end
+
+chip MUX8
+  in  SEL, A:8, B:8
+  out Y:8
+  a = 8-4BIT(A)
+  b = 8-4BIT(B)
+  Y = 4-8BIT(MUX4(SEL, a."OUT 1", b."OUT 1"), MUX4(SEL, a."OUT 0", b."OUT 0"))
+end
+
+chip MUX16
+  in  SEL, A:16, B:16
+  out Y:16
+  a = 16-8BIT(A)
+  b = 16-8BIT(B)
+  Y = 8-16BIT(MUX8(SEL, a."OUT 1", b."OUT 1"), MUX8(SEL, a."OUT 0", b."OUT 0"))
+end
+
+# Z is 1 when X is 0.
+chip ZERO4
+  in  X:4
+  out Z
+  x = 4-1BIT(X)
+  Z = NOR(OR(x."OUT 3", x."OUT 2"), OR(x."OUT 1", x."OUT 0"))
+end
+
+chip ZERO8
+  in  X:8
+  out Z
+  x = 8-4BIT(X)
+  Z = AND(ZERO4(x."OUT 1"), ZERO4(x."OUT 0"))
+end
+
+# 4-way 8-bit mux: Y = A, B, C or D for S1 S0 = 00, 01, 10, 11.
+chip MUX4_8
+  in  S1, S0, A:8, B:8, C:8, D:8
+  out Y:8
+  Y = MUX8(S1, MUX8(S0, A, B), MUX8(S0, C, D))
+end
+
+# Y = A when SEL is 0, B when SEL is 1, on 12 bits.
+chip MUX12
+  in  SEL, A:12, B:12
+  out Y:12
+  a = 12-4BIT(A)
+  b = 12-4BIT(B)
+  Y = 4-12BIT(MUX4(SEL, a."OUT 2", b."OUT 2"), MUX4(SEL, a."OUT 1", b."OUT 1"),
+              MUX4(SEL, a."OUT 0", b."OUT 0"))
+end

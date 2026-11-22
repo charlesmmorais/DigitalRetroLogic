@@ -1,0 +1,113 @@
+# Adders, incrementers and a subtractor.
+# Needs examples/gates.dbl and examples/wide.dbl.
+
+chip HALF_ADD
+  in  A, B
+  out S, C
+  S = XOR(A, B)
+  C = AND(A, B)
+end
+
+chip FULL_ADD
+  in  A, B, CIN
+  out S, COUT
+  h1 = HALF_ADD(A, B)
+  h2 = HALF_ADD(h1.S, CIN)
+  S = h2.S
+  COUT = OR(h1.C, h2.C)
+end
+
+# Ripple-carry adder: S + 16*COUT == X + Y + CIN
+chip ADD4
+  in  X:4, Y:4, CIN
+  out S:4, COUT
+  x = 4-1BIT(X)
+  y = 4-1BIT(Y)
+  a0 = FULL_ADD(x."OUT 0", y."OUT 0", CIN)
+  a1 = FULL_ADD(x."OUT 1", y."OUT 1", a0.COUT)
+  a2 = FULL_ADD(x."OUT 2", y."OUT 2", a1.COUT)
+  a3 = FULL_ADD(x."OUT 3", y."OUT 3", a2.COUT)
+  S = 1-4BIT(a3.S, a2.S, a1.S, a0.S)
+  COUT = a3.COUT
+end
+
+# S + 256*COUT == X + Y + CIN. HC is the carry out of the low nibble (the
+# 8080's auxiliary carry).
+chip ADD8
+  in  X:8, Y:8, CIN
+  out S:8, COUT, HC
+  x = 8-4BIT(X)
+  y = 8-4BIT(Y)
+  lo = ADD4(x."OUT 0", y."OUT 0", CIN)
+  hi = ADD4(x."OUT 1", y."OUT 1", lo.COUT)
+  S = 4-8BIT(hi.S, lo.S)
+  COUT = hi.COUT
+  HC = lo.COUT
+end
+
+chip ADD16
+  in  X:16, Y:16, CIN
+  out S:16, COUT
+  x = 16-8BIT(X)
+  y = 16-8BIT(Y)
+  lo = ADD8(x."OUT 0", y."OUT 0", CIN)
+  hi = ADD8(x."OUT 1", y."OUT 1", lo.COUT)
+  S = 8-16BIT(hi.S, lo.S)
+  COUT = hi.COUT
+end
+
+# Y == wrap(X + INC, 4); C is the carry out. A chain of half adders, cheaper
+# than a full adder with Y = 0.
+chip INC4
+  in  X:4, INC
+  out Y:4, C
+  x = 4-1BIT(X)
+  h0 = HALF_ADD(x."OUT 0", INC)
+  h1 = HALF_ADD(x."OUT 1", h0.C)
+  h2 = HALF_ADD(x."OUT 2", h1.C)
+  h3 = HALF_ADD(x."OUT 3", h2.C)
+  Y = 1-4BIT(h3.S, h2.S, h1.S, h0.S)
+  C = h3.C
+end
+
+chip INC8
+  in  X:8, INC
+  out Y:8, C
+  x = 8-4BIT(X)
+  lo = INC4(x."OUT 0", INC)
+  hi = INC4(x."OUT 1", lo.C)
+  Y = 4-8BIT(hi.Y, lo.Y)
+  C = hi.C
+end
+
+chip INC16
+  in  X:16, INC
+  out Y:16, C
+  x = 16-8BIT(X)
+  lo = INC8(x."OUT 0", INC)
+  hi = INC8(x."OUT 1", lo.C)
+  Y = 8-16BIT(hi.Y, lo.Y)
+  C = hi.C
+end
+
+# D == wrap(X - Y - BIN, 8); BOUT is 1 when it borrowed: X - Y - BIN < 0.
+# Two's complement: X + NOT(Y) + NOT(BIN), and the carry out is NOT borrow.
+chip SUB8
+  in  X:8, Y:8, BIN
+  out D:8, BOUT
+  a = ADD8(X, NOT8(Y), NOT(BIN))
+  D = a.S
+  BOUT = NOT(a.COUT)
+end
+
+# Y == wrap(X + INC, 12); C is the carry out (a 4 KiB program counter).
+chip INC12
+  in  X:12, INC
+  out Y:12, C
+  x = 12-4BIT(X)
+  lo = INC4(x."OUT 0", INC)
+  mid = INC4(x."OUT 1", lo.C)
+  hi = INC4(x."OUT 2", mid.C)
+  Y = 4-12BIT(hi.Y, mid.Y, lo.Y)
+  C = hi.C
+end
