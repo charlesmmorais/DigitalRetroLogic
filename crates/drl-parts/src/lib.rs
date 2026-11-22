@@ -6,6 +6,8 @@
 //! - [`i8080_pins`]: the 8080 at pin level (`I8080` in `.drl`).
 //! - [`i8224`]: the 8224 clock generator (`I8224`).
 //! - [`i8228`]: the 8228 system controller (`I8228`).
+//! - [`mc6850`]: the 6850 ACIA serial interface (`MC6850`).
+//! - [`disasm8080`]: an 8080 disassembler.
 //!
 //! [`SPECS`] lists the parts that `.drl` files can place.
 #![forbid(unsafe_code)]
@@ -13,10 +15,12 @@
 use drl_core::ModelSpec;
 use drl_core::builtins::{Kind, Spec};
 
+pub mod disasm8080;
 pub mod i8080;
 pub mod i8080_pins;
 pub mod i8224;
 pub mod i8228;
+pub mod mc6850;
 
 const fn part(m: &'static ModelSpec) -> Spec {
     Spec {
@@ -34,4 +38,9 @@ const fn part(m: &'static ModelSpec) -> Spec {
 }
 
 /// The parts `.drl` files can place, with their pins.
-pub static SPECS: &[Spec] = &[part(&i8080_pins::SPEC), part(&i8224::SPEC), part(&i8228::SPEC)];
+pub static SPECS: &[Spec] = &[
+    part(&i8080_pins::SPEC),
+    part(&i8224::SPEC),
+    part(&i8228::SPEC),
+    part(&mc6850::SPEC),
+];

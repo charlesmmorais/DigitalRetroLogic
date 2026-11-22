@@ -5,6 +5,7 @@
 //! [`sha256`] to check user-supplied images.
 #![forbid(unsafe_code)]
 
+pub mod altair;
 pub mod cpm;
 pub mod cpm_pins;
 pub mod sha256;
