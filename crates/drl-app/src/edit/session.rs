@@ -285,6 +285,8 @@ pub enum MenuChoice {
     Open(Box<Session>),
     /// Show the Altair 8800.
     Altair,
+    /// Show the Apple I.
+    Apple1,
 }
 
 impl MainMenu {
@@ -373,6 +375,12 @@ impl MainMenu {
                         .clicked()
                     {
                         choice = Some(MenuChoice::Altair);
+                    }
+                    if ui
+                        .add_sized([260.0, 26.0], egui::Button::new(RichText::new("Apple I").size(16.0)))
+                        .clicked()
+                    {
+                        choice = Some(MenuChoice::Apple1);
                     }
                     ui.add_space(24.0);
                     ui.horizontal(|ui| {

@@ -25,6 +25,12 @@ USAGE:
   drl projects                                list projects
   drl yosys <netlist.json> [MODULE] [CHIP]     a Yosys JSON netlist (synthesised Verilog)
                                               as .drl text, on standard output
+  drl apple1 <wozmon.bin> [basic.bin] [transistors=DIR]
+                                              an Apple I: the Woz Monitor (and Integer
+                                              BASIC at E000, start it with E000R);
+                                              type at its keyboard (end of input
+                                              quits). transistors=DIR runs the
+                                              Visual 6502 netlist in DIR (slow)
   drl logisim <file.circ> [CIRCUIT]           a Logisim-evolution circuit (and the
                                               subcircuits it uses) as .drl text
   drl cpm <file.com> [MAX_INSTRUCTIONS]       run a CP/M .COM program on the 8080
@@ -243,6 +249,17 @@ fn run(args: &Args) -> Result<(), String> {
             };
             altair(tape, loader, ram_kb)?;
         }
+        ["apple1", monitor, rest @ ..] if rest.len() <= 2 => {
+            let mut basic = None;
+            let mut netlist = None;
+            for r in rest {
+                match r.strip_prefix("transistors=") {
+                    Some(d) => netlist = Some(d.to_string()),
+                    None => basic = Some(r.to_string()),
+                }
+            }
+            apple1(monitor, basic.as_deref(), netlist.as_deref())?;
+        }
         ["yosys", file, rest @ ..] if rest.len() <= 2 => {
             let json = std::fs::read_to_string(file).map_err(|e| format!("cannot read {file}: {e}"))?;
             let r = drl_import::yosys::to_drl(&json, rest.first().copied(), rest.get(1).copied())?;
@@ -301,6 +318,85 @@ fn main() -> ExitCode {
 
 /// Boots an Altair 8800 from a tape and a HEX loader, then connects its
 /// console to stdin/stdout, running at the real 2 MHz.
+fn apple1(monitor: &str, basic: Option<&str>, netlist: Option<&str>) -> Result<(), String> {
+    use std::io::{BufRead, Write};
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    use drl_machines::apple1::{Apple1, BASIC, CLOCK_HZ};
+
+    let mon = std::fs::read(monitor).map_err(|e| format!("cannot read {monitor}: {e}"))?;
+    let mut m = match netlist {
+        Some(d) => Apple1::with_transistors(&mon, std::path::Path::new(d))?,
+        None => Apple1::new(&mon),
+    };
+    if let Some(b) = basic {
+        let bytes = std::fs::read(b).map_err(|e| format!("cannot read {b}: {e}"))?;
+        m.load(BASIC, &bytes);
+    }
+    eprintln!(
+        "[Apple I, {}: the Woz Monitor{}]",
+        if m.transistors() {
+            "6502 at transistor level"
+        } else {
+            "6502 simulator"
+        },
+        if basic.is_some() {
+            ", Integer BASIC at E000 (E000R)"
+        } else {
+            ""
+        }
+    );
+    let (tx, rx) = mpsc::channel::<Option<String>>();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines() {
+            if tx.send(line.ok()).is_err() {
+                return;
+            }
+        }
+        let _ = tx.send(None);
+    });
+    let slice = CLOCK_HZ / 100; // 10 ms
+    let mut out = std::io::stdout();
+    let mut pending: std::collections::VecDeque<String> = std::collections::VecDeque::new();
+    let mut eof = false;
+    let mut quiet = 0u32;
+    loop {
+        let t = Instant::now();
+        m.run_cycles(if m.transistors() { 500 } else { slice });
+        let text = m.take_output();
+        if text.is_empty() {
+            quiet = quiet.saturating_add(1);
+        } else {
+            quiet = 0;
+            out.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+            out.flush().map_err(|e| e.to_string())?;
+        }
+        while let Ok(line) = rx.try_recv() {
+            match line {
+                Some(l) => pending.push_back(l),
+                None => eof = true,
+            }
+        }
+        // Type the next line once the machine has read the last one.
+        if m.keys_waiting() == 0 && quiet > 3 {
+            if let Some(l) = pending.pop_front() {
+                m.type_str(&l);
+                m.type_str("\n");
+                quiet = 0;
+            } else if eof && quiet > 50 {
+                println!();
+                return Ok(());
+            }
+        }
+        if !m.transistors()
+            && let Some(rest) = Duration::from_millis(10).checked_sub(t.elapsed())
+        {
+            std::thread::sleep(rest);
+        }
+    }
+}
+
 fn altair(tape: &str, loader: &str, ram_kb: usize) -> Result<(), String> {
     use std::io::{BufRead, Write};
     use std::sync::mpsc;

@@ -10,11 +10,14 @@
 //!   session; `DRL_DEMO=analyzer` shows the logic analyzer; `DRL_ALTAIR=1`
 //!   opens the Altair. `DRL_MEDIA=<folder>` sets where tapes and loaders are
 //!   looked for (default `media/altair`).
+//! - `DRL_APPLE1=1` opens the Apple I; `DRL_DEMO=apple1` also starts
+//!   Integer BASIC and types a program.
 //! - `DRL_SCREENSHOT=<file.bmp>` saves a screenshot and exits.
 #![forbid(unsafe_code)]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod apple1_app;
 mod edit;
 mod panel;
 mod screenshot;
@@ -28,6 +31,7 @@ enum Screen {
     Menu,
     Editor(Box<Session>),
     Altair(Box<app::AltairApp>),
+    Apple1(Box<apple1_app::Apple1App>),
 }
 
 struct Root {
@@ -47,6 +51,12 @@ impl Root {
         let altair = demo == "basic" || demo == "analyzer" || std::env::var_os("DRL_ALTAIR").is_some();
         let screen = if altair {
             Screen::Altair(Box::new(app::AltairApp::new()))
+        } else if demo == "apple1" || std::env::var_os("DRL_APPLE1").is_some() {
+            let mut a = apple1_app::Apple1App::new();
+            if demo == "apple1" {
+                a.demo();
+            }
+            Screen::Apple1(Box::new(a))
         } else if let Some(s) = edit::demo::open_from_env() {
             Screen::Editor(Box::new(s))
         } else if demo == "editor" {
@@ -72,6 +82,7 @@ impl eframe::App for Root {
                 match self.menu.show(ui) {
                     Some(MenuChoice::Open(s)) => self.screen = Screen::Editor(s),
                     Some(MenuChoice::Altair) => self.screen = Screen::Altair(Box::new(app::AltairApp::new())),
+                    Some(MenuChoice::Apple1) => self.screen = Screen::Apple1(Box::new(apple1_app::Apple1App::new())),
                     None => {}
                 }
                 false
@@ -79,6 +90,10 @@ impl eframe::App for Root {
             Screen::Editor(s) => edit::session::show(s, ui),
             Screen::Altair(a) => {
                 eframe::App::ui(a.as_mut(), ui, frame);
+                a.back
+            }
+            Screen::Apple1(a) => {
+                a.show(ui);
                 a.back
             }
         };

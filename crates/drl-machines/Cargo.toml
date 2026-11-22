@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 drl-core.workspace = true
 drl-parts.workspace = true
+drl-engine-switch.workspace = true
 
 [dev-dependencies]
 drl-engine-event.workspace = true

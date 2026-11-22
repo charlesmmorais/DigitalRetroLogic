@@ -1,0 +1,15 @@
+[package]
+name = "drl-engine-switch"
+description = "Switch-level (transistor) DigitalRetroLogic engine, and the Visual 6502 netlist as a CPU"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+drl-parts.workspace = true
+
+[lints]
+workspace = true

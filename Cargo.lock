@@ -900,6 +900,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "drl-engine-switch"
+version = "0.1.0"
+dependencies = [
+ "drl-parts",
+]
+
+[[package]]
 name = "drl-format"
 version = "0.1.0"
 dependencies = [
@@ -926,6 +933,7 @@ dependencies = [
  "drl-core",
  "drl-engine-compiled",
  "drl-engine-event",
+ "drl-engine-switch",
  "drl-format",
  "drl-parts",
 ]

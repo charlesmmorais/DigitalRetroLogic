@@ -8,6 +8,7 @@
 //! - [`i8228`]: the 8228 system controller (`I8228`).
 //! - [`mc6850`]: the 6850 ACIA serial interface (`MC6850`).
 //! - [`disasm8080`]: an 8080 disassembler.
+//! - [`mos6502`]: the MOS 6502 instruction-set simulator, cycle by cycle.
 //!
 //! [`SPECS`] lists the parts that `.drl` files can place.
 #![forbid(unsafe_code)]
@@ -21,6 +22,7 @@ pub mod i8080_pins;
 pub mod i8224;
 pub mod i8228;
 pub mod mc6850;
+pub mod mos6502;
 
 const fn part(m: &'static ModelSpec) -> Spec {
     Spec {

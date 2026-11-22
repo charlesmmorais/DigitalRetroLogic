@@ -13,7 +13,7 @@ multi-phase clocks, real chips (74xx, 8080 family), and several levels of
 detail — transistor, gate, behavioral — interchangeable per chip and checked
 against each other.
 
-**Status:** phases 1–6 of the [roadmap](docs/DESIGN.md#13-roadmap) are
+**Status:** phases 1–7 of the [roadmap](docs/DESIGN.md#13-roadmap) are
 done. An Altair 8800 boots Altair 8K BASIC 3.2 from its front panel and
 paper tape, at transaction level (real time and faster) and at pin level on
 an S-100 bus, where its front panel is built from 74LS TTL parts. An
@@ -23,7 +23,8 @@ in through Yosys and Logisim-evolution circuits import directly; a
 gate-level 8080, synthesised from a die-derived Verilog core, runs the CPU
 tests bus cycle for bus cycle like the pin-level one. The app has a circuit
 editor in the manner of DigitalBinaryLogic, drawing chips that are saved as
-`.drl` text. Next: switch level and the Apple I.
+`.drl` text. An Apple I runs the Woz Monitor and Integer BASIC, on a
+simulated 6502 or on the 6502's 3 510 transistors, switch by switch.
 
 ## The editor
 
@@ -209,6 +210,36 @@ The test programs are not in the repository: put them in
 and skip files that are missing. They come from the `cpu_tests` folder of
 [superzazu/8080](https://github.com/superzazu/8080).
 
+## Apple I and the 6502 in transistors
+
+![The Apple I in DigitalRetroLogic running Integer BASIC](docs/apple1.png)
+
+**Apple I** on the main menu opens the 1976 machine: a 6502, the 6820 PIA
+for keyboard and display, RAM, and the Woz Monitor. Type at its screen;
+**Load Integer BASIC** puts BASIC at E000 and starts it. From the command
+line:
+
+```bash
+drl apple1 media/apple1/wozmon.bin media/apple1/apple1basic.bin
+```
+
+The 6502 has two views. `drl-parts::mos6502` simulates its instructions
+cycle by cycle, with every bus access the chip makes (its dummy reads
+included); it passes Klaus Dormann's functional test (30.6 million
+instructions, 96.2 million cycles, in a fifth of a second).
+`drl-engine-switch` simulates transistors as switches, as the Visual 6502
+project and perfect6502 do, and runs the 6502's netlist from Visual 6502
+(3 510 transistors, 1 725 nodes) at about 5 000 cycles a second. The two
+make the same reads and writes, at the same addresses and in the same
+cycles, over the first 100 000 instructions of the functional test; the
+Apple I shows the same screen with either (tick **6502 at transistor
+level**, or `transistors=media/visual6502` on the command line).
+
+```bash
+cargo test --release -p drl-machines --test cpu6502
+DRL_LOCKSTEP=100000 cargo test --release -p drl-engine-switch --test lockstep6502
+```
+
 ## Importing Verilog and Logisim
 
 Verilog comes in through [Yosys](https://yosyshq.net/yosys/) (`pip install
@@ -237,6 +268,8 @@ drl table examples/logisim/half_adder.circ MAIN
 | 8080 simulator, 8080EXER (2.9 G instructions, 23.8 G T-states) | about 15 s: about 800 times a 2 MHz 8080 |
 | B8 computer, all NAND gates (1 888 gates, 2 463 nets) | about 11 000 clock cycles/s (`cargo run --release -p drl-import --example b8_speed`) |
 | Gate-level 8080 (vm80a), compiled engine | about 400 instructions/s |
+| 6502 simulator, Dormann's functional test (96 M cycles) | about 0.2 s: about 400 times a 1 MHz 6502 |
+| 6502 at transistor level (Visual 6502 netlist) | about 4 000–5 500 cycles/s |
 
 (Development machine; numbers vary.)
 
@@ -248,14 +281,15 @@ drl table examples/logisim/half_adder.circ MAIN
 | `drl-engine-event` | Event-driven engine with inertial delays, setup/hold checks, conflicts |
 | `drl-engine-compiled` | Edge-ordered zero-delay compiled netlist (DBL's engine, generalised) |
 | `drl-engine-bitpar` | 64-vector bit-parallel engine for verification |
+| `drl-engine-switch` | Switch-level (transistor) engine; the Visual 6502 netlist as a CPU |
 | `drl-check` | Truth tables, rule verification, test cases |
-| `drl-parts` | Primitives, 74xx TTL, 8080 family, memories, UARTs |
-| `drl-machines` | S-100 bus, cards, Altair 8800, transaction tier |
+| `drl-parts` | Primitives, 74xx TTL, 8080 family, 6502, memories, UARTs |
+| `drl-machines` | S-100 bus, cards, Altair 8800, Apple I, transaction tier |
 | `drl-format` | `.drl` text format, projects, HEX/binary/media loaders |
 | `drl-import` | `.dbl`, Yosys JSON netlists, Logisim-evolution circuits |
 | `drl-cli` | `drl` command line |
 | `drl-mcp` | MCP server for AI models |
-| `drl-app` | egui app: the circuit editor; the Altair's front panel, terminal and logic analyzer |
+| `drl-app` | egui app: the circuit editor; the Altair's front panel, terminal and logic analyzer; the Apple I |
 
 ## Build
 
@@ -274,8 +308,16 @@ On Windows a running `.exe` cannot be overwritten: close it, or rename it
 ## Software and ROMs
 
 Altair BASIC, CP/M and most period ROMs are copyrighted and are not included.
-Put your own images in a project's `media/` folder (ignored by git).
+Put your own images in a project's `media/` folder (ignored by git):
 
+| Folder | Files | From |
+| --- | --- | --- |
+| `media/altair/` | `8K BASIC Ver 3-2.tap`, `LDR8K32.HEX` | Mike Douglas's archive, [deramp.com](https://deramp.com/altair.html) |
+| `media/cpu_tests/` | the 8080 test programs; `6502_functional_test.bin` | [superzazu/8080](https://github.com/superzazu/8080); [Klaus2m5/6502_65C02_functional_tests](https://github.com/Klaus2m5/6502_65C02_functional_tests) (GPL-3) |
+| `media/apple1/` | `wozmon.bin` (256 bytes, FF00), `apple1basic.bin` (4 KiB, E000) | the Woz Monitor (from `wozmon.mon` in [jefftranter/6502](https://github.com/jefftranter/6502)), Integer BASIC (from [mist64/perfect6502](https://github.com/mist64/perfect6502)); © Apple |
+| `media/visual6502/` | `segdefs.js`, `transdefs.js`, `nodenames.js` | [trebonian/visual6502](https://github.com/trebonian/visual6502); © Greg James, Brian Silverman, Barry Silverman, CC BY-NC-SA 3.0 |
+
+The tests check each file's SHA-256 and skip the files that are missing.
 `third_party/vm80a` is the 1801BM1 project's vm80a core, under the Creative
 Commons Attribution 3.0 license (see its README).
 
