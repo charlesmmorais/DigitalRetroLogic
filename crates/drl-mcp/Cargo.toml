@@ -1,6 +1,6 @@
 [package]
 name = "drl-mcp"
-description = "MCP server that lets AI models design, test and run DigitalRetroLogic circuits and machines"
+description = "MCP server that lets AI models design, test and save DigitalRetroLogic circuits"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,9 +11,19 @@ name = "drl-mcp"
 path = "src/main.rs"
 
 [dependencies]
+drl-check.workspace = true
 drl-core.workspace = true
+drl-engine-compiled.workspace = true
 drl-format.workspace = true
-drl-machines.workspace = true
+flymcprust = { version = "0.1.1", features = ["stdio", "logging"] }
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tracing = "0.1"
+
+[dev-dependencies]
+flymcprust = { version = "0.1.1", features = ["test-client"] }
+serde_json = "1"
 
 [lints]
 workspace = true

@@ -1,0 +1,66 @@
+# Basic DRL circuits: what .drl adds to .dbl.
+#
+# Gates take any width and any number of inputs; slices pick bits
+# (X[0], X[7:4]); {A, B} joins signals, the first in the high bits.
+
+# A full adder from 1-bit gates.
+chip FULL_ADD
+  in  A, B, CIN
+  out S, COUT
+  x = XOR(A, B)
+  S = XOR(x, CIN)
+  COUT = OR(AND(A, B), AND(x, CIN))
+end
+
+# 8-bit ripple-carry adder: slices in, a join out.
+chip ADD8
+  in  X:8, Y:8, CIN
+  out S:8, COUT
+  a0 = FULL_ADD(X[0], Y[0], CIN)
+  a1 = FULL_ADD(X[1], Y[1], a0.COUT)
+  a2 = FULL_ADD(X[2], Y[2], a1.COUT)
+  a3 = FULL_ADD(X[3], Y[3], a2.COUT)
+  a4 = FULL_ADD(X[4], Y[4], a3.COUT)
+  a5 = FULL_ADD(X[5], Y[5], a4.COUT)
+  a6 = FULL_ADD(X[6], Y[6], a5.COUT)
+  a7 = FULL_ADD(X[7], Y[7], a6.COUT)
+  S = {a7.S, a6.S, a5.S, a4.S, a3.S, a2.S, a1.S, a0.S}
+  COUT = a7.COUT
+end
+
+# Wired-AND: two open-collector drivers and a pull-up on one net.
+chip WIRED_AND
+  in  A:4, B:4
+  out Y:4
+  up = PULLUP() with width=4
+  wire OC(A) -> Y
+  wire OC(B) -> Y
+  wire up -> Y
+end
+
+# A shared bus: two three-state drivers, one enabled at a time.
+chip BUS2
+  in  A:8, B:8, SEL
+  out Y:8
+  wire TRISTATE(A, NOT(SEL)) -> Y
+  wire TRISTATE(B, SEL) -> Y
+end
+
+# 8-bit counter with load and reset.
+chip COUNTER8
+  in  D:8, LOAD, RESET, CLK
+  out Q:8
+  next = ADD8(q, 1, 0)
+  q = REG(MUX(LOAD, next.S, D), 1, RESET, CLK)
+  Q = q
+end
+
+# A RAM and a register on the same clock edge: the register takes what the
+# RAM held before the write (no NOT(CLK) needed).
+chip MEM_REG
+  in  ADDR:8, DATA:8, WE, CLK
+  out OUT:8, LAST:8
+  m = RAM(ADDR, DATA, WE, 0, CLK)
+  LAST = DFF(m, CLK)
+  OUT = m
+end

@@ -11,5 +11,8 @@ drl-core.workspace = true
 drl-engine-bitpar.workspace = true
 drl-engine-compiled.workspace = true
 
+[dev-dependencies]
+drl-format.workspace = true
+
 [lints]
 workspace = true

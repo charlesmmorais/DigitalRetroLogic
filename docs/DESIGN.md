@@ -447,6 +447,7 @@ crates/
   drl-engine-event    event-driven engine with delays and timing checks
   drl-engine-compiled edge-ordered zero-delay engine (DBL's, generalised)
   drl-engine-bitpar   64-vector bit-parallel engine for verification
+  drl-check           truth tables, rule verification, test cases (bitpar, else compiled)
   drl-parts           primitives, 74xx, 8080 family, memories, UARTs
   drl-machines        buses, backplanes, cards, Altair 8800, transaction tier
   drl-format          .drl parser/printer, project storage, HEX/binary/media loaders
@@ -474,8 +475,8 @@ Every part and card is tested before the next uses it, as in B8.
 
 | Phase | Content | Done when |
 | --- | --- | --- |
-| 0 | Workspace skeleton, this document, CI | `fmt`, `clippy -D warnings`, `test` pass |
-| 1 | `drl-core` (Logic, strengths, IR, flattener), `drl-engine-compiled` (ported from DBL with edge ordering), `drl-engine-bitpar`, `.drl` format, `drl-cli check/table/verify`, `drl-mcp` with the DBL tool set | DBL's example circuits import and pass their DBL tests; B8 runs without `NOT(CLK)` |
+| 0 ✓ | Workspace skeleton, this document, CI | `fmt`, `clippy -D warnings`, `test` pass |
+| 1 ✓ | `drl-core` (Logic, strengths, IR, flattener), `drl-engine-compiled` (ported from DBL with edge ordering), `drl-engine-bitpar`, `drl-check`, `.drl` format, `drl-cli check/table/verify`, `drl-mcp` with the DBL tool set | Done: DBL's example circuits import and pass their DBL tests (the B8 ALU over all 2^20 inputs, bit-parallel); B8 runs its programs against the reference model with its RAM on `CLK` instead of `NOT(CLK)` |
 | 2 | 8080: instruction-set simulator (`txn` view) | CPUDIAG and 8080EXER pass (8080EXER CRCs match real silicon) |
 | 3 | 8080 `pin` view (T-states, SYNC/status, φ1/φ2, READY/WAIT, HOLD, INT), 8224, 8228; lockstep against the ISS | Same programs, compared every bus cycle |
 | 4 | **Milestone 1 — Altair 8800**: S-100 bus, CPU card, memory, 88-2SIO, front panel; app window with panel and terminal; `run_program`, `read_memory`, `compare_reference` in MCP | The boot loader toggled in from the front panel loads Altair BASIC (user-supplied image) and BASIC answers at the terminal |

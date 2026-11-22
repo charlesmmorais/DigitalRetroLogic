@@ -1,6 +1,6 @@
 [package]
 name = "drl-cli"
-description = "The drl command line: check, simulate and run DigitalRetroLogic designs"
+description = "The drl command line: check, tabulate and verify DigitalRetroLogic circuits"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,9 +11,10 @@ name = "drl"
 path = "src/main.rs"
 
 [dependencies]
+drl-check.workspace = true
 drl-core.workspace = true
+drl-engine-compiled.workspace = true
 drl-format.workspace = true
-drl-machines.workspace = true
 
 [lints]
 workspace = true

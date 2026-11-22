@@ -13,9 +13,70 @@ multi-phase clocks, real chips (74xx, 8080 family), and several levels of
 detail — transistor, gate, behavioral — interchangeable per chip and checked
 against each other.
 
-**Status:** design and workspace skeleton. Read [docs/DESIGN.md](docs/DESIGN.md)
-for the design, the decisions taken and the roadmap. The first milestone is
-an Altair 8800 running Altair BASIC from its front panel and terminal.
+**Status:** phase 1 of the [roadmap](docs/DESIGN.md#13-roadmap) is done:
+the signal model, the compiled and bit-parallel engines, the `.drl`
+format, the `drl` command line and the `drl-mcp` server. Next: an Intel
+8080 (instruction-set simulator, then pin level) and the Altair 8800, whose
+first milestone is Altair BASIC from its front panel and terminal.
+
+## Circuits as text (`.drl`)
+
+```text
+chip ADD8
+  in  X:8, Y:8, CIN
+  out S:8, COUT
+  a0 = FULL_ADD(X[0], Y[0], CIN)
+  ...
+  a7 = FULL_ADD(X[7], Y[7], a6.COUT)
+  S = {a7.S, a6.S, a5.S, a4.S, a3.S, a2.S, a1.S, a0.S}
+  COUT = a7.COUT
+end
+```
+
+Wires are 1 to 64 bits; each bit is `0`, `1`, `x` (unknown) or `z` (not
+driven). Several drivers on one wire are resolved by strength, so
+three-state buses, open-collector wired-AND and pull-ups work, and
+disagreeing drivers are reported as bus conflicts. At a clock edge every
+register and memory takes its input at once, so a RAM on the registers'
+clock needs no `NOT(CLK)`. Full reference, written to be handed to an AI:
+[docs/DRL-FORMAT.md](docs/DRL-FORMAT.md); examples in
+[examples/drl/basics.drl](examples/drl/basics.drl).
+
+DigitalBinaryLogic `.dbl` files compile unchanged (`examples/dbl/`): DBL's
+whole example library passes its checks, and its B8 computer runs its
+programs against the reference model, also with its RAM clocked by `CLK`.
+
+## Command line
+
+| Command | Does |
+| --- | --- |
+| `drl check <file>...` | compile; print each chip's pins |
+| `drl table <file> [CHIP]` | truth table |
+| `drl verify <file> CHIP 'RULE'` | check a rule for every input combination |
+| `drl stats <file> CHIP` | size of the flattened netlist |
+| `drl chips`, `drl import <file>`, `drl export CHIP` | a project's chips (`-p PROJECT`) |
+| `drl new NAME`, `drl projects` | create and list projects |
+
+```bash
+cargo run -p drl-cli -- verify examples/drl/basics.drl ADD8 "S + 256*COUT == X + Y + CIN"
+```
+
+Projects live in `Documents/DigitalRetroLogic/Projects` (Windows) or
+`~/.local/share/DigitalRetroLogic/Projects`; `DRL_PROJECTS_DIR` overrides it.
+
+## MCP server
+
+`drl-mcp` lets an AI model design, check, test and save circuits, with the
+tools of DBL's `dbl-mcp`. Setup: [docs/MCP.md](docs/MCP.md).
+
+## Speed
+
+| Measure | Result |
+| --- | --- |
+| B8 ALU (`ALU8`), all 1 048 576 inputs against its rule | about 3 s (release), bit-parallel |
+| B8 computer, all NAND gates (1 888 gates, 2 463 nets) | about 11 000 clock cycles/s (`cargo run --release -p drl-import --example b8_speed`) |
+
+(Development machine; numbers vary.)
 
 ## Crates
 
@@ -25,10 +86,11 @@ an Altair 8800 running Altair BASIC from its front panel and terminal.
 | `drl-engine-event` | Event-driven engine with delays and timing checks |
 | `drl-engine-compiled` | Edge-ordered zero-delay compiled netlist (DBL's engine, generalised) |
 | `drl-engine-bitpar` | 64-vector bit-parallel engine for verification |
+| `drl-check` | Truth tables, rule verification, test cases |
 | `drl-parts` | Primitives, 74xx TTL, 8080 family, memories, UARTs |
 | `drl-machines` | S-100 bus, cards, Altair 8800, transaction tier |
 | `drl-format` | `.drl` text format, projects, HEX/binary/media loaders |
-| `drl-import` | `.dbl`, `.dtl`, Yosys JSON, Logisim importers |
+| `drl-import` | `.dbl` today; Yosys JSON, Logisim later |
 | `drl-cli` | `drl` command line |
 | `drl-mcp` | MCP server for AI models |
 | `drl-app` | egui app: front panels, terminal, logic analyzer, editor |

@@ -1,7 +1,228 @@
-//! `drl`: check, simulate and run DigitalRetroLogic designs from the command
-//! line.
+//! `drl`: check, tabulate and verify DigitalRetroLogic circuits, and manage
+//! projects, from the command line.
 #![forbid(unsafe_code)]
 
-fn main() {
-    println!("drl {} (skeleton; see docs/DESIGN.md)", env!("CARGO_PKG_VERSION"));
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use drl_check::{format_table, truth_table, verify};
+use drl_core::{ChipDef, Library};
+use drl_engine_compiled::{Init, Options};
+use drl_format::project::{self, Project, default_projects_dir};
+use drl_format::{Dialect, compile};
+
+const HELP: &str = "drl - DigitalRetroLogic command line
+
+USAGE:
+  drl check <file.drl|.dbl>... [-p PROJECT]   compile; print each chip's pins
+  drl table <file> [CHIP] [-p PROJECT]        truth table (up to 12 input bits)
+  drl verify <file> CHIP 'RULE' [-p PROJECT]  check a rule for every input combination
+  drl stats <file> CHIP [-p PROJECT]          size of the flattened netlist
+  drl chips -p PROJECT                        chips of a project, with their pins
+  drl import <file> -p PROJECT                save a source into the project
+  drl export CHIP -p PROJECT                  a project chip's source
+  drl new NAME                                create a project
+  drl projects                                list projects
+
+OPTIONS:
+  -p, --project NAME   project whose chips the file may use
+  --projects-dir DIR   where projects live (default: DRL_PROJECTS_DIR, or
+                       Documents/DigitalRetroLogic/Projects)
+
+Files ending in .dbl are read as DigitalBinaryLogic circuits.
+Rule syntax: see docs/DRL-FORMAT.md, e.g. 'S + 256*COUT == X + Y + CIN'.
+";
+
+struct Args {
+    words: Vec<String>,
+    project: Option<String>,
+    projects_dir: PathBuf,
+}
+
+fn parse_args() -> Result<Args, String> {
+    let mut words = Vec::new();
+    let mut project = None;
+    let mut projects_dir = default_projects_dir();
+    let mut it = std::env::args().skip(1);
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "-p" | "--project" => project = Some(it.next().ok_or("-p needs a project name")?),
+            "--projects-dir" => projects_dir = PathBuf::from(it.next().ok_or("--projects-dir needs a folder")?),
+            "-h" | "--help" => words.insert(0, "help".to_string()),
+            _ => words.push(a),
+        }
+    }
+    Ok(Args {
+        words,
+        project,
+        projects_dir,
+    })
+}
+
+fn open_project(args: &Args) -> Result<Option<Project>, String> {
+    let Some(name) = &args.project else { return Ok(None) };
+    let dir = if Path::new(name).join(project::PROJECT_FILE).is_file() {
+        PathBuf::from(name)
+    } else {
+        args.projects_dir.join(name)
+    };
+    let p = Project::open(&dir).map_err(|e| format!("cannot open project '{name}': {e}"))?;
+    for (file, e) in p.errors() {
+        eprintln!("warning: project file {file}:{e}");
+    }
+    Ok(Some(p))
+}
+
+fn read_source(path: &str) -> Result<(String, Dialect), String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+    Ok((text, Dialect::of_file(path).unwrap_or_default()))
+}
+
+/// Compiles `path` on top of the project; returns the library with its
+/// chips, the chips of the file, and its dialect.
+fn load(args: &Args, path: &str) -> Result<(Library, Vec<ChipDef>, Dialect), String> {
+    let base = open_project(args)?.map(|p| p.library).unwrap_or_default();
+    let (text, dialect) = read_source(path)?;
+    let chips = compile(&text, &base, dialect).map_err(|errors| {
+        errors
+            .iter()
+            .map(|e| format!("{path}:{e}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    })?;
+    let mut lib = base;
+    for c in &chips {
+        lib.insert(c.clone());
+    }
+    Ok((lib, chips, dialect))
+}
+
+fn pick<'a>(lib: &'a Library, chips: &'a [ChipDef], name: Option<&str>) -> Result<&'a ChipDef, String> {
+    match name {
+        Some(n) => lib.get(n).ok_or_else(|| format!("no chip named '{n}'")),
+        None => chips.last().ok_or_else(|| "the file has no chips".to_string()),
+    }
+}
+
+fn options(dialect: Dialect) -> Options {
+    Options {
+        init: if dialect == Dialect::Dbl { Init::Zero } else { Init::X },
+        seed: 1,
+    }
+}
+
+fn run(args: &Args) -> Result<(), String> {
+    let w: Vec<&str> = args.words.iter().map(String::as_str).collect();
+    match w.as_slice() {
+        [] | ["help", ..] => print!("{HELP}"),
+        ["check", files @ ..] if !files.is_empty() => {
+            let mut failed = false;
+            for f in files {
+                match load(args, f) {
+                    Ok((_, chips, _)) => {
+                        for c in chips {
+                            println!("{}", c.signature());
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("{e}");
+                        failed = true;
+                    }
+                }
+            }
+            if failed {
+                return Err("errors found".into());
+            }
+        }
+        ["table", file, rest @ ..] if rest.len() <= 1 => {
+            let (lib, chips, d) = load(args, file)?;
+            let c = pick(&lib, &chips, rest.first().copied())?;
+            let rows = truth_table(&lib, c, options(d)).map_err(|e| e.to_string())?;
+            println!("{}", c.signature());
+            print!("{}", format_table(c, &rows));
+        }
+        ["verify", file, chip, rule] => {
+            let (lib, chips, d) = load(args, file)?;
+            let c = pick(&lib, &chips, Some(chip))?;
+            let r = verify(&lib, c, rule, 10, options(d)).map_err(|e| e.to_string())?;
+            println!(
+                "{}: {} of {} combinations pass ({} engine)",
+                c.name, r.passed, r.combinations, r.engine
+            );
+            for f in &r.failures {
+                let vals: Vec<String> = f
+                    .values
+                    .iter()
+                    .map(|(k, v)| format!("{k}={}", v.map_or("x".into(), |v| v.to_string())))
+                    .collect();
+                println!("  FAIL {}: {}", vals.join(" "), f.message);
+            }
+            if r.failed > 0 {
+                return Err(format!("{} combinations fail", r.failed));
+            }
+        }
+        ["stats", file, chip] => {
+            let (lib, chips, _) = load(args, file)?;
+            let c = pick(&lib, &chips, Some(chip))?;
+            let nl = drl_check::build(&lib, c).map_err(|e| e.to_string())?;
+            let s = nl.stats();
+            println!(
+                "{}: {} nets, {} gates, {} resolved nets, {} other operations, {} parts",
+                c.name, s.nets, s.gates, s.resolves, s.other_ops, s.parts
+            );
+        }
+        ["chips"] => {
+            let p = open_project(args)?.ok_or("give a project with -p")?;
+            for c in p.library.iter() {
+                println!("{}", c.signature());
+            }
+        }
+        ["import", file] => {
+            let mut p = open_project(args)?.ok_or("give a project with -p")?;
+            let (text, dialect) = read_source(file)?;
+            let stem = Path::new(file)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("circuit")
+                .to_string();
+            let (name, chips) = p.save_source(&stem, &text, dialect)?;
+            println!("saved {} into {} (Circuits/{name})", chips.join(", "), p.name());
+        }
+        ["export", chip] => {
+            let p = open_project(args)?.ok_or("give a project with -p")?;
+            print!(
+                "{}",
+                p.chip_source(chip)
+                    .ok_or_else(|| format!("no project chip named '{chip}'"))?
+            );
+        }
+        ["new", name] => {
+            let dir = project::create(&args.projects_dir, name).map_err(|e| format!("cannot create '{name}': {e}"))?;
+            println!("created {}", dir.display());
+        }
+        ["projects"] => {
+            for p in project::list(&args.projects_dir) {
+                println!("{p}");
+            }
+        }
+        _ => return Err(format!("unknown command\n\n{HELP}")),
+    }
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    let args = match parse_args() {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match run(&args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
 }
