@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use drl_core::{Library, flatten};
 use drl_engine_compiled::{Options, Sim};
+use drl_engine_event::EventSim;
 use drl_format::{Dialect, compile};
 use drl_machines::cpm::Ram;
 use drl_parts::i8080::{Bus, Cpu};
@@ -54,13 +55,63 @@ fn image(program: &[u8]) -> Vec<u8> {
     m
 }
 
-fn system() -> Sim {
+/// What the test needs of an engine.
+trait Engine {
+    fn new(nl: drl_core::Netlist) -> Self;
+    fn input_index(&self, name: &str) -> Option<usize>;
+    fn set_input(&mut self, i: usize, v: drl_core::Logic);
+    fn load_memory(&mut self, path: &str, offset: usize, words: &[u64]) -> bool;
+    fn cpu(&mut self) -> &mut I8080;
+    fn run_for(&mut self, ps: u64) -> bool;
+    fn conflict_count(&self) -> u64;
+    fn printed(&self) -> String;
+    fn ram(&self, a: usize) -> Option<u64>;
+}
+
+macro_rules! engine {
+    ($t:ty) => {
+        impl Engine for $t {
+            fn new(nl: drl_core::Netlist) -> Self {
+                <$t>::new(nl, Options::default())
+            }
+            fn input_index(&self, name: &str) -> Option<usize> {
+                <$t>::input_index(self, name)
+            }
+            fn set_input(&mut self, i: usize, v: drl_core::Logic) {
+                <$t>::set_input(self, i, v)
+            }
+            fn load_memory(&mut self, path: &str, offset: usize, words: &[u64]) -> bool {
+                <$t>::load_memory(self, path, offset, words)
+            }
+            fn cpu(&mut self) -> &mut I8080 {
+                self.model_mut::<I8080>("cpu").expect("cpu")
+            }
+            fn run_for(&mut self, ps: u64) -> bool {
+                <$t>::run_for(self, ps)
+            }
+            fn conflict_count(&self) -> u64 {
+                <$t>::conflict_count(self)
+            }
+            fn printed(&self) -> String {
+                String::from_utf8_lossy(<$t>::printed(self, "tty").expect("terminal")).into_owned()
+            }
+            fn ram(&self, a: usize) -> Option<u64> {
+                self.memory("mem").and_then(|m| m.get(a)).and_then(|v| v.value(8))
+            }
+        }
+    };
+}
+
+engine!(Sim);
+engine!(EventSim);
+
+fn system<E: Engine>() -> E {
     let path = format!("{}/../../examples/drl/i8080_system.drl", env!("CARGO_MANIFEST_DIR"));
     let src = std::fs::read_to_string(path).expect("example");
     let chips = compile(&src, &Library::new(), Dialect::Drl).unwrap_or_else(|e| panic!("{e:?}"));
     let lib = Library::new();
     let nl = flatten(&lib, &chips[0]).expect("flatten");
-    let mut sim = Sim::new(nl, Options::default());
+    let mut sim = E::new(nl);
     let i = sim.input_index("RESIN_N").expect("RESIN_N");
     sim.set_input(i, drl_core::Logic::bit(true));
     sim
@@ -70,17 +121,24 @@ fn system() -> Sim {
 /// milliseconds, checking every instruction against the simulator; returns
 /// the terminal's text.
 fn run(program: &[u8], max_ms: u64) -> String {
+    let compiled = run_on::<Sim>(program, max_ms);
+    let event = run_on::<EventSim>(program, max_ms);
+    assert_eq!(compiled, event, "both engines print the same");
+    compiled
+}
+
+fn run_on<E: Engine>(program: &[u8], max_ms: u64) -> String {
     let mem = image(program);
-    let mut sim = system();
+    let mut sim = system::<E>();
     let words: Vec<u64> = mem.iter().map(|&b| u64::from(b)).collect();
     assert!(sim.load_memory("mem", 0, &words));
-    sim.model_mut::<I8080>("cpu").expect("cpu").record = true;
+    sim.cpu().record = true;
     let mut reference = Ram(mem);
     let mut ref_cpu = Cpu::new();
     let mut checked = 0u64;
     for _ in 0..max_ms * 10 {
         assert!(sim.run_for(100_000_000), "the system did not settle"); // 0.1 ms
-        let done = sim.model_mut::<I8080>("cpu").expect("cpu").take_executed();
+        let done = sim.cpu().take_executed();
         for e in done {
             let pc = ref_cpu.pc;
             let mut rec = Recorder {
@@ -93,18 +151,17 @@ fn run(program: &[u8], max_ms: u64) -> String {
             assert_eq!((e.cpu.pc, e.cpu.sp, e.cpu.a), (ref_cpu.pc, ref_cpu.sp, ref_cpu.a));
             checked += 1;
         }
-        if sim.model::<I8080>("cpu").expect("cpu").cpu().halted {
+        if sim.cpu().cpu().halted {
             break;
         }
     }
     assert!(checked > 0, "the CPU ran no instructions");
     assert_eq!(sim.conflict_count(), 0, "bus conflicts");
-    let text = String::from_utf8_lossy(sim.printed("tty").expect("terminal")).into_owned();
+    let text = sim.printed();
     // The RAM saw every write the simulator made.
-    let ram = sim.memory("mem").expect("ram");
     for a in [0x0100usize, 0xF080] {
         assert_eq!(
-            ram[a].value(8),
+            sim.ram(a),
             Some(u64::from(reference.read(a as u16))),
             "memory at {a:04X}"
         );

@@ -886,6 +886,8 @@ name = "drl-engine-event"
 version = "0.1.0"
 dependencies = [
  "drl-core",
+ "drl-engine-compiled",
+ "drl-format",
 ]
 
 [[package]]
@@ -912,6 +914,7 @@ version = "0.1.0"
 dependencies = [
  "drl-core",
  "drl-engine-compiled",
+ "drl-engine-event",
  "drl-format",
  "drl-parts",
 ]

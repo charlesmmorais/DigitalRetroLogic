@@ -17,7 +17,7 @@
 
 use std::fmt;
 
-use crate::builtins::{Builtin, DEFAULT_PERIOD_PS, GateKind, Kind};
+use crate::builtins::{Builtin, DEFAULT_PERIOD_PS, Delay, GateKind, Kind};
 use crate::design::{ChipDef, ChipRef, Library, Pin, Sig};
 use crate::logic::{Logic, Strength, mask};
 use crate::model::ModelSpec;
@@ -188,6 +188,12 @@ pub struct Part {
     pub data: Vec<u64>,
     /// CLOCK period in picoseconds.
     pub period_ps: u64,
+    /// Clock to output (or access time of a memory).
+    pub delay: Delay,
+    /// Setup time before the clock edge, picoseconds (0: not checked).
+    pub setup_ps: u32,
+    /// Hold time after the clock edge, picoseconds (0: not checked).
+    pub hold_ps: u32,
 }
 
 /// A flattened design.
@@ -201,6 +207,8 @@ pub struct Netlist {
     pub ops: Vec<Op>,
     /// Arguments of gates, concatenations and resolutions.
     pub args: Vec<NetId>,
+    /// Output delay of each operation (same index as `ops`).
+    pub delays: Vec<Delay>,
     /// Stateful parts.
     pub parts: Vec<Part>,
     /// Top-level input pins and the nets they write.
@@ -349,6 +357,9 @@ struct Flat {
     args: Vec<u32>,
     parts: Vec<Part>,
     names: Vec<(String, u32)>,
+    delays: Vec<Delay>,
+    /// Delay given to the operations being emitted.
+    delay_now: Delay,
 }
 
 impl Flat {
@@ -408,6 +419,7 @@ impl Flat {
     fn op(&mut self, op: Op, out: u32) {
         let i = self.ops.len() as u32;
         self.ops.push(op);
+        self.delays.push(self.delay_now);
         self.prods.push((out, Prod::Op(i)));
     }
 
@@ -512,7 +524,12 @@ impl Flat {
                 );
             }
             match &inst.chip {
-                ChipRef::Builtin(b) => self.builtin(b, &ins, &outs, &ipath)?,
+                ChipRef::Builtin(b) => {
+                    self.delay_now = b.options.delay.or(def.delay).unwrap_or_default();
+                    let r = self.builtin(b, &ins, &outs, &ipath);
+                    self.delay_now = Delay::default();
+                    r?;
+                }
                 ChipRef::Custom(name) => {
                     let Some(child) = lib.get(name) else {
                         return err(format!("{}: chip '{name}' is not in the library", at(&inst.name)));
@@ -673,12 +690,16 @@ impl Flat {
                     path: path.to_string(),
                     data: b.options.data.clone(),
                     period_ps: b.options.period_ps.unwrap_or(DEFAULT_PERIOD_PS).max(2),
+                    delay: self.delay_now,
+                    setup_ps: b.options.setup_ps.unwrap_or(0),
+                    hold_ps: b.options.hold_ps.unwrap_or(0),
                 });
                 for (k, &f) in fresh.iter().enumerate() {
                     self.prods.push((f, Prod::PartOut(p, k as u32)));
                 }
                 if kind.is_combinational() {
                     self.ops.push(Op::Part(p));
+                    self.delays.push(self.delay_now);
                 }
             }
         }
@@ -818,11 +839,14 @@ pub fn flatten(lib: &Library, top: &ChipDef) -> Result<Netlist, FlattenError> {
             Op::Part(p) => Op::Part(p),
         });
     }
+    let mut delays = f.delays.clone();
+    delays.resize(ops.len(), Delay::default());
     let mut netlist = Netlist {
         name: top.name.clone(),
         nets,
         ops,
         args,
+        delays,
         parts: Vec::new(),
         inputs: top.inputs.iter().cloned().zip(input_net).collect(),
         outputs: Vec::new(),
@@ -831,6 +855,7 @@ pub fn flatten(lib: &Library, top: &ChipDef) -> Result<Netlist, FlattenError> {
     for (privs, out) in resolves {
         let start = netlist.args.len() as u32;
         netlist.args.extend_from_slice(&privs);
+        netlist.delays.push(Delay::default());
         netlist.ops.push(Op::Resolve {
             args: Span {
                 start,

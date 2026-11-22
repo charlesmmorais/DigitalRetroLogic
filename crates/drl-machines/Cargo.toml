@@ -11,6 +11,7 @@ drl-core.workspace = true
 drl-parts.workspace = true
 
 [dev-dependencies]
+drl-engine-event.workspace = true
 drl-engine-compiled.workspace = true
 drl-format.workspace = true
 

@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use drl_core::builtins::{self, Builtin, Kind, Options, Spec, Width};
+use drl_core::builtins::{self, Builtin, Delay, Kind, Options, Spec, Width};
 use drl_core::design::{ChipDef, ChipRef, Instance, LocalNet, Pin, Sig};
 use drl_core::{Library, Logic, MAX_WIDTH, mask};
 
@@ -324,7 +324,14 @@ fn compile_chip(
     };
     let inputs: Vec<Pin> = ast.inputs.iter().map(&mut port).collect();
     let outputs: Vec<Pin> = ast.outputs.iter().map(&mut port).collect();
-    let def = ChipDef::new(ast.name.to_ascii_uppercase(), inputs, outputs);
+    let mut def = ChipDef::new(ast.name.to_ascii_uppercase(), inputs, outputs);
+    if let Some((rise, fall, line)) = &ast.delay {
+        let t = |w: &str| duration_ps(&OptValue::Word(w.to_string()));
+        match (t(rise), t(fall)) {
+            (Some(r), Some(f)) => def.delay = Some(Delay { rise_ps: r, fall_ps: f }),
+            _ => errors.push(err(*line, "a delay is a time such as 10ns or 9500ps (up to 4 ms)")),
+        }
+    }
     let n = ast.calls.len();
     let mut cx = Ctx {
         ast,
@@ -761,6 +768,25 @@ impl<'a> Ctx<'a> {
                         "period is a time such as 500ns, 1us, 2ms or a frequency such as 2MHz",
                     )),
                 },
+                ("delay" | "rise" | "fall", v) if !matches!(spec.kind, Kind::Model(_)) => match duration_ps(v) {
+                    Some(t) => {
+                        let mut d = o.delay.unwrap_or_default();
+                        match name.as_str() {
+                            "rise" => d.rise_ps = t,
+                            "fall" => d.fall_ps = t,
+                            _ => d = Delay::both(t),
+                        }
+                        o.delay = Some(d);
+                    }
+                    None => self
+                        .errors
+                        .push(err(opt.line, "a delay is a time such as 10ns or 9500ps (up to 4 ms)")),
+                },
+                ("setup" | "hold", v) if clocked(spec.kind) => match duration_ps(v) {
+                    Some(t) if name == "setup" => o.setup_ps = Some(t),
+                    Some(t) => o.hold_ps = Some(t),
+                    None => self.errors.push(err(opt.line, "setup and hold are times such as 20ns")),
+                },
                 _ => self.errors.push(err(
                     opt.line,
                     format!(
@@ -939,6 +965,39 @@ fn display_ref(r: &SignalRef) -> String {
         s.push_str(&format!("[{hi}:{lo}]"));
     }
     s
+}
+
+/// True for built-ins that act on a clock edge (and can check setup and hold).
+fn clocked(k: Kind) -> bool {
+    matches!(k, Kind::Dff | Kind::Reg | Kind::Ram | Kind::Terminal)
+}
+
+/// A duration: `10ns`, `9500ps`, `1us`, or a plain number of nanoseconds.
+fn duration_ps(v: &OptValue) -> Option<u32> {
+    let (num, unit) = match v {
+        OptValue::Int(n) => (u64::try_from(*n).ok()?, "ns".to_string()),
+        OptValue::Word(w) => word_time(w)?,
+        OptValue::List(_) => return None,
+    };
+    let ps = match unit.as_str() {
+        "ps" => Some(num),
+        "ns" => num.checked_mul(1_000),
+        "us" => num.checked_mul(1_000_000),
+        "ms" => num.checked_mul(1_000_000_000),
+        _ => None,
+    }?;
+    u32::try_from(ps).ok()
+}
+
+fn word_time(w: &str) -> Option<(u64, String)> {
+    let lower = w.to_ascii_lowercase();
+    match lower.find(|c: char| !c.is_ascii_digit() && c != '_') {
+        Some(split) => {
+            let (n, u) = lower.split_at(split);
+            Some((n.replace('_', "").parse().ok()?, u.to_string()))
+        }
+        None => Some((lower.replace('_', "").parse().ok()?, "ns".to_string())),
+    }
 }
 
 fn period_ps(v: &OptValue) -> Option<u64> {

@@ -194,6 +194,9 @@ pub struct ChipAst {
     pub stmts: Vec<Stmt>,
     /// Every call in the chip; [`Expr::Call`] indexes it.
     pub calls: Vec<Call>,
+    /// `delay T` or `delay rise T fall T`: default delay of the built-ins
+    /// placed in this chip (times as written, e.g. `10ns`), and its line.
+    pub delay: Option<(String, String, usize)>,
 }
 
 /// `NAME[:width]` in an `in`/`out` line.
@@ -465,6 +468,7 @@ impl Parser {
             outputs: Vec::new(),
             stmts: Vec::new(),
             calls: Vec::new(),
+            delay: None,
         };
         loop {
             self.skip_newlines();
@@ -491,6 +495,26 @@ impl Parser {
                             } else {
                                 chip.outputs.extend(ports);
                             }
+                            self.end_stmt()?;
+                            continue;
+                        }
+                        "delay" => {
+                            self.pos += 1;
+                            let first = self.name("a time such as 10ns, or 'rise'")?;
+                            let (rise, fall) = if first.eq_ignore_ascii_case("rise") {
+                                let rise = self.name("the rise time")?;
+                                let kw = self.name("'fall'")?;
+                                if !kw.eq_ignore_ascii_case("fall") {
+                                    return Err(err(line, "write 'delay rise 9ns fall 10ns'"));
+                                }
+                                (rise, self.name("the fall time")?)
+                            } else {
+                                (first.clone(), first)
+                            };
+                            if chip.delay.is_some() {
+                                return Err(err(line, "the chip already has a delay"));
+                            }
+                            chip.delay = Some((rise, fall, line));
                             self.end_stmt()?;
                             continue;
                         }

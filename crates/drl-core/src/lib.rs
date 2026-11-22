@@ -6,6 +6,7 @@
 //! See `docs/DESIGN.md`.
 #![forbid(unsafe_code)]
 
+pub mod behavior;
 pub mod builtins;
 pub mod design;
 pub mod logic;
@@ -13,6 +14,7 @@ pub mod model;
 pub mod netlist;
 pub mod rng;
 pub mod rules;
+pub mod trace;
 
 pub use design::{ChipDef, ChipRef, Instance, Library, Pin, Sig};
 pub use logic::{Bit, Logic, MAX_WIDTH, Strength, mask};

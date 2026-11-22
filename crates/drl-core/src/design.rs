@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::builtins::Builtin;
+use crate::builtins::{Builtin, Delay};
 use crate::logic::{Logic, MAX_WIDTH};
 
 /// Index of a net inside one [`ChipDef`].
@@ -111,6 +111,8 @@ pub struct ChipDef {
     pub instances: Vec<Instance>,
     /// Nets joined to signals: each is one more driver of (or alias for) the net.
     pub connections: Vec<(LocalNet, Sig)>,
+    /// Delay of the built-ins placed in this chip that give none of their own.
+    pub delay: Option<Delay>,
 }
 
 impl ChipDef {
@@ -131,6 +133,7 @@ impl ChipDef {
             nets,
             instances: Vec::new(),
             connections: Vec::new(),
+            delay: None,
         }
     }
 

@@ -363,6 +363,30 @@ pub fn lookup(set: &'static [Spec], name: &str) -> Option<&'static Spec> {
         .find(|s| s.name.eq_ignore_ascii_case(name) || s.aliases.iter().any(|a| a.eq_ignore_ascii_case(name)))
 }
 
+/// Propagation delay of an output: to a 1 (`tPLH`) and to a 0 (`tPHL`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Delay {
+    /// Low-to-high, picoseconds.
+    pub rise_ps: u32,
+    /// High-to-low, picoseconds.
+    pub fall_ps: u32,
+}
+
+impl Delay {
+    /// The same delay both ways.
+    pub const fn both(ps: u32) -> Delay {
+        Delay {
+            rise_ps: ps,
+            fall_ps: ps,
+        }
+    }
+
+    /// True for zero delay (a delta cycle).
+    pub const fn is_zero(self) -> bool {
+        self.rise_ps == 0 && self.fall_ps == 0
+    }
+}
+
 /// Options of a built-in instance (`with ...`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Options {
@@ -370,6 +394,13 @@ pub struct Options {
     pub data: Vec<u64>,
     /// CLOCK period in picoseconds.
     pub period_ps: Option<u64>,
+    /// Output delay (gates: input to output; clocked parts: clock to output;
+    /// memories: access time).
+    pub delay: Option<Delay>,
+    /// Setup time before a clock edge, picoseconds (clocked parts).
+    pub setup_ps: Option<u32>,
+    /// Hold time after a clock edge, picoseconds (clocked parts).
+    pub hold_ps: Option<u32>,
 }
 
 /// A built-in placed in a design, with its widths settled.

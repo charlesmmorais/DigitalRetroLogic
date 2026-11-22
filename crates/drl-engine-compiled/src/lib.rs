@@ -11,23 +11,20 @@
 //! changed; then it settles again, for clocks derived from those parts. So
 //! registers and memories on the same edge never race, and a RAM no longer
 //! needs `NOT(CLK)` as it did in DBL.
+//!
+//! What each operation and part computes is in [`drl_core::behavior`],
+//! shared with the event-driven engine. Delays are ignored here.
 #![forbid(unsafe_code)]
 
-use std::collections::VecDeque;
+use drl_core::behavior::{self, MAX_KEYS, PartState};
+use drl_core::{Logic, NetId, Netlist, Op, PartKind};
 
-use drl_core::builtins::GateKind;
-use drl_core::logic::resolve;
-use drl_core::rng::Rng;
-use drl_core::{Logic, Model, NetId, Netlist, Op, PartKind, Strength, mask};
+pub use drl_core::behavior::MAX_TRANSCRIPT;
 
 /// Most passes over one feedback loop before it counts as oscillating.
 pub const MAX_LOOP_PASSES: u32 = 256;
 /// Most rounds of clock edges caused by one change.
 pub const MAX_EDGE_ROUNDS: u32 = 64;
-/// Most bytes a terminal keeps of what it printed.
-pub const MAX_TRANSCRIPT: usize = 1 << 16;
-/// Most keys a terminal queues.
-pub const MAX_KEYS: usize = 256;
 /// Conflicts kept for reporting (the count goes on).
 pub const MAX_CONFLICTS_KEPT: usize = 32;
 
@@ -39,6 +36,16 @@ pub enum Init {
     X,
     /// Zero, as DBL circuits expect.
     Zero,
+}
+
+impl Init {
+    /// The power-up value of `width` bits.
+    pub fn value(self, width: u32) -> Logic {
+        match self {
+            Init::X => Logic::x(width),
+            Init::Zero => Logic::ZERO,
+        }
+    }
 }
 
 /// Engine options.
@@ -61,40 +68,13 @@ pub struct Conflict {
     pub bits: u64,
 }
 
+/// A clocked part whose clock changed: its edges and the inputs before them.
+type Fired = (u32, Vec<(usize, bool)>, Vec<Logic>);
+
 #[derive(Clone, Copy, Debug)]
 enum Step {
     One(u32),
     Loop { start: u32, len: u32 },
-}
-
-#[derive(Clone, Debug)]
-enum State {
-    Reg {
-        q: Logic,
-        last: Logic,
-    },
-    Latch {
-        q: Logic,
-    },
-    Ram {
-        mem: Vec<Logic>,
-        last: Logic,
-    },
-    Rom,
-    Clock {
-        high: bool,
-        next_edge: u64,
-    },
-    Terminal {
-        keys: VecDeque<u8>,
-        printed: Vec<u8>,
-        last: Logic,
-    },
-    Model {
-        m: Box<dyn Model>,
-        /// Last value of each clock input.
-        last: Vec<Logic>,
-    },
 }
 
 /// A running simulation of one netlist.
@@ -104,9 +84,9 @@ pub struct Sim {
     nets: Vec<Logic>,
     order: Vec<u32>,
     plan: Vec<Step>,
-    states: Vec<State>,
+    states: Vec<PartState>,
     clocked: Vec<u32>,
-    clocks: Vec<u32>,
+    timed: Vec<u32>,
     time_ps: u64,
     conflicts: Vec<Conflict>,
     conflict_count: u64,
@@ -117,54 +97,30 @@ fn get(nets: &[Logic], n: NetId) -> Logic {
     nets.get(n as usize).copied().unwrap_or_default()
 }
 
+fn inputs_of(nets: &[Logic], ins: &[NetId]) -> Vec<Logic> {
+    ins.iter().map(|&n| get(nets, n)).collect()
+}
+
 impl Sim {
     /// A simulation of `nl`, powered up as `opts` says, and settled.
     pub fn new(nl: Netlist, opts: Options) -> Sim {
-        let mut rng = Rng::new(opts.seed);
-        let start = |w: u32| match opts.init {
-            Init::X => Logic::x(w),
-            Init::Zero => Logic::ZERO,
-        };
         let nets: Vec<Logic> = nl
             .nets
             .iter()
-            .map(|n| n.konst.unwrap_or_else(|| start(n.width)))
+            .map(|n| n.konst.unwrap_or_else(|| opts.init.value(n.width)))
             .collect();
-        let _ = rng.next_u32();
-        let mut states = Vec::with_capacity(nl.parts.len());
-        let (mut clocked, mut clocks) = (Vec::new(), Vec::new());
+        let states: Vec<PartState> = nl
+            .parts
+            .iter()
+            .map(|p| PartState::new(p, |w| opts.init.value(w)))
+            .collect();
+        let (mut clocked, mut timed) = (Vec::new(), Vec::new());
         for (i, p) in nl.parts.iter().enumerate() {
-            let w = p.width;
-            states.push(match p.kind {
-                PartKind::Dff | PartKind::Reg => State::Reg {
-                    q: start(w),
-                    last: Logic::x(1),
-                },
-                PartKind::Latch => State::Latch { q: start(w) },
-                PartKind::Ram => State::Ram {
-                    mem: vec![start(w); 1usize << p.addr.min(drl_core::builtins::MAX_ADDR_BITS)],
-                    last: Logic::x(1),
-                },
-                PartKind::Rom => State::Rom,
-                PartKind::Clock => State::Clock {
-                    high: false,
-                    next_edge: p.period_ps / 2,
-                },
-                PartKind::Terminal => State::Terminal {
-                    keys: VecDeque::new(),
-                    printed: Vec::new(),
-                    last: Logic::x(1),
-                },
-                PartKind::Model(spec) => State::Model {
-                    m: (spec.make)(),
-                    last: vec![Logic::x(1); spec.clocks.len()],
-                },
-            });
             if !p.kind.clock_inputs().is_empty() {
                 clocked.push(i as u32);
             }
             if p.kind == PartKind::Clock || matches!(p.kind, PartKind::Model(_)) {
-                clocks.push(i as u32);
+                timed.push(i as u32);
             }
         }
         let (order, plan) = schedule(&nl);
@@ -175,7 +131,7 @@ impl Sim {
             plan,
             states,
             clocked,
-            clocks,
+            timed,
             time_ps: 0,
             conflicts: Vec::new(),
             conflict_count: 0,
@@ -282,35 +238,24 @@ impl Sim {
         false
     }
 
-    /// Runs the CLOCK parts for `ps` picoseconds, settling at every edge.
-    /// Returns false if some edge did not settle.
+    /// Runs the timed parts (CLOCK, oscillators) for `ps` picoseconds,
+    /// settling at every change. Returns false if some step did not settle.
     pub fn run_for(&mut self, ps: u64) -> bool {
         let end = self.time_ps.saturating_add(ps);
         let mut ok = true;
         loop {
             let next = self
-                .clocks
+                .timed
                 .iter()
-                .filter_map(|&c| match self.states.get(c as usize) {
-                    Some(State::Clock { next_edge, .. }) => Some(*next_edge),
-                    Some(State::Model { m, .. }) => m.next_time(),
-                    _ => None,
-                })
+                .filter_map(|&c| self.states.get(c as usize).and_then(PartState::next_time))
                 .min();
             let Some(next) = next.filter(|&t| t <= end) else {
                 break;
             };
             self.time_ps = next;
-            for &c in &self.clocks {
-                let period = self.nl.parts.get(c as usize).map_or(2, |p| p.period_ps);
-                match self.states.get_mut(c as usize) {
-                    Some(State::Clock { high, next_edge }) if *next_edge == next => {
-                        *high = !*high;
-                        // The high half gets the odd picosecond of an odd period.
-                        *next_edge += if *high { period - period / 2 } else { period / 2 };
-                    }
-                    Some(State::Model { m, .. }) if m.next_time() == Some(next) => m.advance(next),
-                    _ => {}
+            for &c in &self.timed {
+                if let (Some(p), Some(st)) = (self.nl.parts.get(c as usize), self.states.get_mut(c as usize)) {
+                    st.advance(p, next);
                 }
             }
             self.write_state_outputs();
@@ -325,7 +270,7 @@ impl Sim {
     pub fn printed(&self, path: &str) -> Option<&[u8]> {
         let i = self.part_index(PartKind::Terminal, path)?;
         match self.states.get(i) {
-            Some(State::Terminal { printed, .. }) => Some(printed),
+            Some(PartState::Terminal { printed, .. }) => Some(printed),
             _ => None,
         }
     }
@@ -337,7 +282,7 @@ impl Sim {
             return false;
         };
         let ok = match self.states.get_mut(i) {
-            Some(State::Terminal { keys, .. }) if keys.len() < MAX_KEYS => {
+            Some(PartState::Terminal { keys, .. }) if keys.len() < MAX_KEYS => {
                 keys.push_back(byte);
                 true
             }
@@ -351,7 +296,7 @@ impl Sim {
     pub fn memory(&self, path: &str) -> Option<&[Logic]> {
         let i = self.part_index(PartKind::Ram, path)?;
         match self.states.get(i) {
-            Some(State::Ram { mem, .. }) => Some(mem),
+            Some(PartState::Ram { mem, .. }) => Some(mem),
             _ => None,
         }
     }
@@ -364,7 +309,7 @@ impl Sim {
         };
         let w = self.nl.parts.get(i).map_or(8, |p| p.width);
         match self.states.get_mut(i) {
-            Some(State::Ram { mem, .. }) if offset.checked_add(words.len()).is_some_and(|e| e <= mem.len()) => {
+            Some(PartState::Ram { mem, .. }) if offset.checked_add(words.len()).is_some_and(|e| e <= mem.len()) => {
                 for (slot, &v) in mem.iter_mut().skip(offset).zip(words) {
                     *slot = Logic::known(v, w);
                 }
@@ -378,7 +323,7 @@ impl Sim {
     /// its state.
     pub fn model<T: 'static>(&self, path: &str) -> Option<&T> {
         self.nl.parts.iter().zip(&self.states).find_map(|(p, st)| match st {
-            State::Model { m, .. } if path.is_empty() || p.path.eq_ignore_ascii_case(path) => {
+            PartState::Model { m, .. } if path.is_empty() || p.path.eq_ignore_ascii_case(path) => {
                 m.as_any().downcast_ref::<T>()
             }
             _ => None,
@@ -390,7 +335,7 @@ impl Sim {
     pub fn model_mut<T: 'static>(&mut self, path: &str) -> Option<&mut T> {
         let Sim { nl, states, .. } = self;
         nl.parts.iter().zip(states.iter_mut()).find_map(|(p, st)| match st {
-            State::Model { m, .. } if path.is_empty() || p.path.eq_ignore_ascii_case(path) => {
+            PartState::Model { m, .. } if path.is_empty() || p.path.eq_ignore_ascii_case(path) => {
                 m.as_any_mut().downcast_mut::<T>()
             }
             _ => None,
@@ -408,29 +353,14 @@ impl Sim {
     fn write_state_outputs(&mut self) {
         let Sim { nl, nets, states, .. } = self;
         for (p, st) in nl.parts.iter().zip(states.iter_mut()) {
-            let set = |nets: &mut Vec<Logic>, k: usize, v: Logic| {
-                if let Some(&n) = p.outputs.get(k)
-                    && let Some(slot) = nets.get_mut(n as usize)
-                {
-                    *slot = v;
-                }
-            };
-            match st {
-                State::Reg { q, .. } => set(nets, 0, *q),
-                State::Clock { high, .. } => set(nets, 0, Logic::bit(*high)),
-                State::Terminal { keys, .. } => {
-                    set(nets, 0, Logic::known(u64::from(keys.front().copied().unwrap_or(0)), 8));
-                    set(nets, 1, Logic::bit(!keys.is_empty()));
-                }
-                State::Model { m, .. } if !p.kind.is_combinational() => {
-                    let ins: Vec<Logic> = p.inputs.iter().map(|&n| get(nets, n)).collect();
-                    let mut outs: Vec<Logic> = p.outputs.iter().map(|&n| get(nets, n)).collect();
-                    m.eval(&ins, &mut outs);
-                    for (k, v) in outs.into_iter().enumerate() {
-                        set(nets, k, v);
+            let ins = inputs_of(nets, &p.inputs);
+            if let Some(outs) = behavior::state_outputs(p, st, &ins) {
+                for (&n, v) in p.outputs.iter().zip(outs) {
+                    let w = nl.nets.get(n as usize).map_or(1, |x| x.width);
+                    if let Some(slot) = nets.get_mut(n as usize) {
+                        *slot = v.masked(w);
                     }
                 }
-                State::Latch { .. } | State::Ram { .. } | State::Rom | State::Model { .. } => {}
             }
         }
     }
@@ -464,261 +394,72 @@ impl Sim {
         ok
     }
 
-    /// Evaluates one operation; true if its output changed.
+    fn set(&mut self, n: NetId, v: Logic) -> bool {
+        let v = v.masked(self.nl.width(n));
+        match self.nets.get_mut(n as usize) {
+            Some(slot) if *slot != v => {
+                *slot = v;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Evaluates one operation; true if an output changed.
     fn eval(&mut self, op_index: u32) -> bool {
         let Some(&op) = self.nl.ops.get(op_index as usize) else {
             return false;
         };
-        let nets = &self.nets;
-        let w = |n: NetId| self.nl.width(n);
-        let (out, v) = match op {
-            Op::Gate { kind, args, out } => {
-                let width = w(out);
-                let a = self.nl.span(args);
-                let mut it = a.iter().map(|&n| get(nets, n).as_input());
-                let first = it.next().unwrap_or_default();
-                let v = match kind {
-                    GateKind::Buf => first.masked(width),
-                    GateKind::Not => first.not(width),
-                    GateKind::And | GateKind::Nand => {
-                        let v = it.fold(first.masked(width), |acc, x| acc.and(x, width));
-                        if kind == GateKind::Nand { v.not(width) } else { v }
-                    }
-                    GateKind::Or | GateKind::Nor => {
-                        let v = it.fold(first.masked(width), |acc, x| acc.or(x, width));
-                        if kind == GateKind::Nor { v.not(width) } else { v }
-                    }
-                    GateKind::Xor | GateKind::Xnor => {
-                        let v = it.fold(first.xor(Logic::ZERO, width), |acc, x| acc.xor(x, width));
-                        if kind == GateKind::Xnor { v.not(width) } else { v }
-                    }
-                };
-                (out, v)
-            }
-            Op::Mux { sel, a, b, out } => (out, Logic::select(get(nets, sel), get(nets, a), get(nets, b), w(out))),
-            Op::Tristate { a, en, out } => {
-                let width = w(out);
-                let e = get(nets, en);
-                let v = if e.is_high() {
-                    get(nets, a).as_input().masked(width)
-                } else if e.is_low() {
-                    Logic::z(width)
-                } else {
-                    Logic::x(width)
-                };
-                (out, v)
-            }
-            Op::OpenCollector { a, out } => {
-                let width = w(out);
-                let x = get(nets, a);
-                (out, Logic::from_planes(0, mask(width) & !x.zeros(width), x.ones()))
-            }
-            Op::Slice { src, lo, out } => (out, get(nets, src).slice(lo, w(out))),
-            Op::Concat { args, out } => {
-                let total = w(out);
-                let mut top = total;
-                let mut v = Logic::ZERO;
-                for &n in self.nl.span(args) {
-                    let pw = w(n);
-                    top = top.saturating_sub(pw);
-                    v = v.with_slice(top, pw, get(nets, n));
-                }
-                (out, v)
-            }
-            Op::Resolve { args, out } => {
-                let width = w(out);
-                let drivers = self.nl.span(args).iter().map(|&n| {
-                    let s = self.nl.nets.get(n as usize).map_or(Strength::Strong, |x| x.strength);
-                    (get(nets, n), s)
-                });
-                let (v, clash) = resolve(drivers, width);
-                if clash != 0 {
-                    self.conflict_count += 1;
-                    if self.conflicts.len() < MAX_CONFLICTS_KEPT {
-                        self.conflicts.push(Conflict {
-                            time_ps: self.time_ps,
-                            net: out,
-                            bits: clash,
-                        });
-                    }
-                }
-                (out, v)
-            }
-            Op::Part(p) => return self.eval_part(p),
-        };
-        match self.nets.get_mut(out as usize) {
-            Some(slot) if *slot != v => {
-                *slot = v;
-                true
-            }
-            _ => false,
-        }
-    }
-
-    fn eval_part(&mut self, p: u32) -> bool {
-        let Some(part) = self.nl.parts.get(p as usize) else {
-            return false;
-        };
-        if let Some(State::Model { m, .. }) = self.states.get_mut(p as usize) {
-            let ins: Vec<Logic> = part.inputs.iter().map(|&n| get(&self.nets, n)).collect();
-            let mut outs: Vec<Logic> = part.outputs.iter().map(|&n| get(&self.nets, n)).collect();
-            m.eval(&ins, &mut outs);
+        if let Op::Part(p) = op {
+            let (Some(part), Some(st)) = (self.nl.parts.get(p as usize), self.states.get_mut(p as usize)) else {
+                return false;
+            };
+            let ins = inputs_of(&self.nets, &part.inputs);
+            let outs = behavior::eval_part(part, st, &ins);
+            let targets = part.outputs.clone();
             let mut changed = false;
-            for (&n, v) in part.outputs.iter().zip(outs) {
-                let v = v.masked(self.nl.width(n));
-                if let Some(slot) = self.nets.get_mut(n as usize)
-                    && *slot != v
-                {
-                    *slot = v;
-                    changed = true;
-                }
+            for (n, v) in targets.into_iter().zip(outs) {
+                changed |= self.set(n, v);
             }
             return changed;
         }
-        let input = |k: usize| part.inputs.get(k).map_or_else(|| Logic::x(1), |&n| get(&self.nets, n));
-        let width = part.width;
-        let v = match (part.kind, self.states.get_mut(p as usize)) {
-            (PartKind::Latch, Some(State::Latch { q })) => {
-                let (d, en) = (input(0).as_input().masked(width), input(1));
-                if en.is_high() {
-                    *q = d;
-                } else if !en.is_low() {
-                    *q = q.merge(d, width);
-                }
-                *q
-            }
-            (PartKind::Ram, Some(State::Ram { mem, .. })) => match input(0).value(part.addr) {
-                Some(a) => mem.get(a as usize).copied().unwrap_or_else(|| Logic::x(width)),
-                None => Logic::x(width),
-            },
-            (PartKind::Rom, _) => match input(0).value(part.addr) {
-                Some(a) => Logic::known(part.data.get(a as usize).copied().unwrap_or(0), width),
-                None => Logic::x(width),
-            },
-            _ => return false,
+        let nets = &self.nets;
+        let Some((out, v, clash)) = behavior::eval_op(&self.nl, &op, |n| get(nets, n)) else {
+            return false;
         };
-        let out = part.outputs.first().copied().unwrap_or(0);
-        match self.nets.get_mut(out as usize) {
-            Some(slot) if *slot != v => {
-                *slot = v;
-                true
+        if clash != 0 {
+            self.conflict_count += 1;
+            if self.conflicts.len() < MAX_CONFLICTS_KEPT {
+                self.conflicts.push(Conflict {
+                    time_ps: self.time_ps,
+                    net: out,
+                    bits: clash,
+                });
             }
-            _ => false,
         }
+        self.set(out, v)
     }
 
-    /// Finds clocked parts whose clock rose, updates them all from values
+    /// Finds clocked parts whose clock changed, updates them all from values
     /// sampled first, and writes their outputs. True if any fired.
     fn edges(&mut self) -> bool {
-        let mut fired: Vec<(u32, Vec<Logic>)> = Vec::new();
-        let mut model_edges: Vec<(u32, usize, bool, Vec<Logic>)> = Vec::new();
+        let mut fired: Vec<Fired> = Vec::new();
         for &pi in &self.clocked {
-            let Some(part) = self.nl.parts.get(pi as usize) else {
+            let (Some(part), Some(st)) = (self.nl.parts.get(pi as usize), self.states.get_mut(pi as usize)) else {
                 continue;
             };
-            if let Some(State::Model { last, .. }) = self.states.get_mut(pi as usize) {
-                let mut sampled: Option<Vec<Logic>> = None;
-                for (k, &ci) in part.kind.clock_inputs().iter().enumerate() {
-                    let now = part
-                        .inputs
-                        .get(ci)
-                        .map_or_else(|| Logic::x(1), |&n| get(&self.nets, n))
-                        .masked(1);
-                    let Some(prev) = last.get_mut(k) else { continue };
-                    let edge = if prev.is_low() && now.is_high() {
-                        Some(true)
-                    } else if prev.is_high() && now.is_low() {
-                        Some(false)
-                    } else {
-                        None
-                    };
-                    *prev = now;
-                    if let Some(rising) = edge {
-                        let ins = sampled
-                            .get_or_insert_with(|| part.inputs.iter().map(|&n| get(&self.nets, n)).collect())
-                            .clone();
-                        model_edges.push((pi, k, rising, ins));
-                    }
-                }
-                continue;
-            }
-            let Some(ci) = part.kind.clock_input() else {
-                continue;
-            };
-            let clk = part.inputs.get(ci).map_or_else(|| Logic::x(1), |&n| get(&self.nets, n));
-            let last = match self.states.get_mut(pi as usize) {
-                Some(State::Reg { last, .. } | State::Ram { last, .. } | State::Terminal { last, .. }) => last,
-                _ => continue,
-            };
-            let rising = last.is_low() && clk.is_high();
-            *last = clk.masked(1);
-            if rising {
-                let sampled = part.inputs.iter().map(|&n| get(&self.nets, n)).collect();
-                fired.push((pi, sampled));
+            let ins = inputs_of(&self.nets, &part.inputs);
+            let edges = behavior::detect_edges(part, st, &ins);
+            if !edges.is_empty() {
+                fired.push((pi, edges, ins));
             }
         }
-        if fired.is_empty() && model_edges.is_empty() {
+        if fired.is_empty() {
             return false;
         }
-        for (pi, k, rising, ins) in model_edges {
-            if let Some(State::Model { m, .. }) = self.states.get_mut(pi as usize) {
-                m.clock(k, rising, &ins);
-            }
-        }
-        for (pi, ins) in fired {
-            let Some(part) = self.nl.parts.get(pi as usize) else {
-                continue;
-            };
-            let w = part.width;
-            let at = |k: usize| ins.get(k).copied().unwrap_or_else(|| Logic::x(1));
-            match (part.kind, self.states.get_mut(pi as usize)) {
-                (PartKind::Dff, Some(State::Reg { q, .. })) => *q = at(0).as_input().masked(w),
-                (PartKind::Reg, Some(State::Reg { q, .. })) => {
-                    let (d, load, reset) = (at(0).as_input().masked(w), at(1), at(2));
-                    if reset.is_high() {
-                        *q = Logic::ZERO;
-                    } else if !reset.is_low() {
-                        *q = q.merge(Logic::ZERO, w).merge(if load.is_low() { *q } else { d }, w);
-                    } else if load.is_high() {
-                        *q = d;
-                    } else if !load.is_low() {
-                        *q = q.merge(d, w);
-                    }
-                }
-                (PartKind::Ram, Some(State::Ram { mem, .. })) => {
-                    let (addr, data, write, reset) = (at(0), at(1).as_input().masked(w), at(2), at(3));
-                    if reset.is_high() {
-                        mem.iter_mut().for_each(|m| *m = Logic::ZERO);
-                    } else if !write.is_low() {
-                        match addr.value(part.addr) {
-                            Some(a) => {
-                                if let Some(m) = mem.get_mut(a as usize) {
-                                    *m = if write.is_high() { data } else { m.merge(data, w) };
-                                }
-                            }
-                            // A write to an unknown address could have hit any word.
-                            None => mem.iter_mut().for_each(|m| *m = m.merge(data, w)),
-                        }
-                    }
-                }
-                (PartKind::Terminal, Some(State::Terminal { keys, printed, .. })) => {
-                    let (data, write, read, reset) = (at(0), at(1), at(2), at(3));
-                    if reset.is_high() {
-                        keys.clear();
-                        printed.clear();
-                    } else {
-                        if write.is_high()
-                            && let Some(b) = data.value(8)
-                            && printed.len() < MAX_TRANSCRIPT
-                        {
-                            printed.push(b as u8);
-                        }
-                        if read.is_high() {
-                            keys.pop_front();
-                        }
-                    }
-                }
-                _ => {}
+        for (pi, edges, ins) in fired {
+            if let (Some(part), Some(st)) = (self.nl.parts.get(pi as usize), self.states.get_mut(pi as usize)) {
+                behavior::commit_edges(part, st, &edges, &ins);
             }
         }
         self.write_state_outputs();
