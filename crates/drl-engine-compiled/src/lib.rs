@@ -17,6 +17,7 @@
 #![forbid(unsafe_code)]
 
 use drl_core::behavior::{self, MAX_KEYS, PartState};
+use drl_core::trace::Recorder;
 use drl_core::{Logic, NetId, Netlist, Op, PartKind};
 
 pub use drl_core::behavior::MAX_TRANSCRIPT;
@@ -91,6 +92,7 @@ pub struct Sim {
     conflicts: Vec<Conflict>,
     conflict_count: u64,
     settled: bool,
+    trace: Option<Recorder>,
 }
 
 fn get(nets: &[Logic], n: NetId) -> Logic {
@@ -136,6 +138,7 @@ impl Sim {
             conflicts: Vec::new(),
             conflict_count: 0,
             settled: true,
+            trace: None,
         };
         sim.write_state_outputs();
         sim.settle();
@@ -227,15 +230,44 @@ impl Sim {
     /// false if a loop oscillated or edges kept coming.
     pub fn settle(&mut self) -> bool {
         let mut ok = true;
+        let mut done = false;
         for _ in 0..MAX_EDGE_ROUNDS {
             ok &= self.comb();
             if !self.edges() {
-                self.settled = ok;
-                return ok;
+                done = true;
+                break;
             }
         }
-        self.settled = false;
-        false
+        ok &= done;
+        self.settled = ok;
+        self.record_trace();
+        ok
+    }
+
+    /// Starts recording the probes of `rec` (changes are seen as each
+    /// settle ends: this engine has no delays).
+    pub fn attach_trace(&mut self, mut rec: Recorder) {
+        let nets = &self.nets;
+        rec.start(self.time_ps, |n| get(nets, n));
+        self.trace = Some(rec);
+    }
+
+    /// The recording (if any), leaving none attached.
+    pub fn take_trace(&mut self) -> Option<Recorder> {
+        self.trace.take()
+    }
+
+    /// The recording in progress.
+    pub fn trace(&self) -> Option<&Recorder> {
+        self.trace.as_ref()
+    }
+
+    fn record_trace(&mut self) {
+        let Some(rec) = self.trace.as_mut() else { return };
+        let nets: Vec<NetId> = rec.probes().iter().map(|p| p.net).collect();
+        for n in nets {
+            rec.record(self.time_ps, n, get(&self.nets, n));
+        }
     }
 
     /// Runs the timed parts (CLOCK, oscillators) for `ps` picoseconds,

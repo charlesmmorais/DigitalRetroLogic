@@ -626,6 +626,195 @@ pub async fn verify_circuit(
     }))
 }
 
+/// One change seen by the logic analyzer.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct WaveChange {
+    /// Time in nanoseconds.
+    pub ns: f64,
+    /// Probe name.
+    pub probe: String,
+    /// New value: bits for 1-bit probes, else hex; x/z bits shown as bits.
+    pub value: String,
+}
+
+/// A setup or hold violation.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct TimingProblem {
+    /// `setup` or `hold`.
+    pub kind: String,
+    /// When, in nanoseconds.
+    pub ns: f64,
+    /// The part (hierarchical path).
+    pub part: String,
+    /// Input pin index that changed too close to the clock edge.
+    pub input: usize,
+    /// How far from the edge it changed, ns.
+    pub margin_ns: f64,
+    /// What the part needs, ns.
+    pub required_ns: f64,
+}
+
+/// Result of a capture.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct WaveformResult {
+    /// `event` (delays, timing checks) or `compiled` (zero delay).
+    pub engine: String,
+    /// Simulated time at the end, ns.
+    pub end_ns: f64,
+    /// When the trigger fired, ns (null without a trigger or if it never fired).
+    pub triggered_ns: Option<f64>,
+    /// Value of every probe at the start of the window.
+    pub initial: BTreeMap<String, String>,
+    /// The changes (up to 500; see `total_changes`).
+    pub changes: Vec<WaveChange>,
+    /// Changes recorded in all.
+    pub total_changes: usize,
+    /// Setup/hold violations (event engine).
+    pub violations: Vec<TimingProblem>,
+    /// Count of violations.
+    pub violation_count: u64,
+    /// Bus conflicts (strong drivers disagreeing).
+    pub conflict_count: u64,
+    /// The VCD file written in the project (when `save_as` was given).
+    pub vcd_file: Option<String>,
+}
+
+/// Logic analyzer: runs a chip with its clocks and oscillators (CLOCK,
+/// I8224) for a while, records the probes (pins or named nets such as
+/// `cpu.SYNC`, `clk.PHI1`) and returns their changes, the setup/hold
+/// violations and bus conflicts. The event engine uses the parts' delays
+/// (`delay`, `with delay=`) and checks `setup=`/`hold=`; the compiled engine
+/// is zero-delay and faster.
+///
+/// # Arguments
+/// * `probes` - Nets to record.
+/// * `time` - How long to record, e.g. "20us" (after the trigger if any; at most 10ms).
+/// * `trigger` - Optional probe name that starts the window.
+/// * `condition` - Trigger condition: rise, fall, change or a value (default rise).
+/// * `pre` - Changes kept from before the trigger (default 100).
+/// * `inputs` - Values held on the chip's inputs, by pin name.
+/// * `engine` - `event` (default) or `compiled`.
+/// * `save_as` - Write a VCD file into the project's traces/ folder under this name.
+/// * `source` - Optional text to compile first (not saved).
+/// * `chip` - Chip to run; defaults to the last chip of `source`.
+/// * `project` - Project whose chips may be used; omit for the default.
+/// * `dialect` - `drl` (default) or `dbl`.
+#[tool(open_world = false)]
+#[allow(clippy::too_many_arguments)]
+pub async fn capture_waveform(
+    probes: Vec<String>,
+    time: String,
+    trigger: Option<String>,
+    condition: Option<String>,
+    pre: Option<usize>,
+    inputs: Option<BTreeMap<String, u64>>,
+    engine: Option<String>,
+    save_as: Option<String>,
+    source: Option<String>,
+    chip: Option<String>,
+    project: Option<String>,
+    dialect: Option<String>,
+    ws: State<Workspace>,
+) -> Result<Json<WaveformResult>, ToolError> {
+    use drl_check::capture::{CaptureSpec, capture, parse_condition, parse_time};
+    let t = target(
+        &ws,
+        project.as_deref(),
+        source.as_deref(),
+        chip.as_deref(),
+        dialect.as_deref(),
+    )?;
+    let event = match engine.as_deref().unwrap_or("event") {
+        "event" => true,
+        "compiled" => false,
+        _ => return Err(ToolError::user("engine is event or compiled")),
+    };
+    let trig = match trigger {
+        Some(n) => Some((
+            n,
+            parse_condition(condition.as_deref().unwrap_or("rise")).map_err(|e| ToolError::user(e.to_string()))?,
+        )),
+        None => None,
+    };
+    let spec = CaptureSpec {
+        probes,
+        time_ps: parse_time(&time).map_err(|e| ToolError::user(e.to_string()))?,
+        trigger: trig,
+        pre: pre.unwrap_or(100).min(100_000),
+        inputs: inputs.unwrap_or_default().into_iter().collect(),
+        event,
+    };
+    let vcd_name = match save_as.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(n) if project::is_plain_name(n) => Some(if n.ends_with(".vcd") {
+            n.to_string()
+        } else {
+            format!("{n}.vcd")
+        }),
+        Some(_) => return Err(ToolError::user("save_as is a file name, not a path")),
+        None => None,
+    };
+    let dir = match &vcd_name {
+        Some(_) => Some(ws.require_project(project.as_deref())?),
+        None => None,
+    };
+    let cap = capture(&t.lib, &t.chip, &spec, t.opts).map_err(|e| ToolError::user(e.to_string()))?;
+    let rec = &cap.recorder;
+    let show = |v: drl_core::Logic, w: u32| match v.value(w) {
+        Some(n) if w == 1 => n.to_string(),
+        Some(n) => format!("0x{n:0d$X}", d = w.div_ceil(4) as usize),
+        None => v.to_bits(w),
+    };
+    let names: Vec<(String, u32)> = rec.probes().iter().map(|p| (p.name.clone(), p.width)).collect();
+    let initial = names
+        .iter()
+        .zip(rec.initial())
+        .map(|((n, w), &v)| (n.clone(), show(v, *w)))
+        .collect();
+    let changes = rec
+        .changes()
+        .take(500)
+        .map(|c| {
+            let (n, w) = names.get(c.probe).cloned().unwrap_or_default();
+            WaveChange {
+                ns: c.time_ps as f64 / 1e3,
+                probe: n,
+                value: show(c.value, w),
+            }
+        })
+        .collect();
+    let mut vcd_file = None;
+    if let (Some(name), Some(dir)) = (vcd_name, dir) {
+        let folder = dir.join("traces");
+        std::fs::create_dir_all(&folder).map_err(|_| ToolError::user("cannot create the traces folder"))?;
+        std::fs::write(folder.join(&name), rec.to_vcd()).map_err(|_| ToolError::user("cannot write the VCD file"))?;
+        vcd_file = Some(format!("traces/{name}"));
+    }
+    Ok(Json(WaveformResult {
+        engine: cap.engine.into(),
+        end_ns: cap.end_ps as f64 / 1e3,
+        triggered_ns: rec.triggered_at().map(|t| t as f64 / 1e3),
+        initial,
+        total_changes: rec.changes().count(),
+        changes,
+        violations: cap
+            .violations
+            .iter()
+            .take(50)
+            .map(|v| TimingProblem {
+                kind: v.kind.into(),
+                ns: v.time_ps as f64 / 1e3,
+                part: v.part.clone(),
+                input: v.input,
+                margin_ns: v.margin_ps as f64 / 1e3,
+                required_ns: v.required_ps as f64 / 1e3,
+            })
+            .collect(),
+        violation_count: cap.violation_count,
+        conflict_count: cap.conflict_count,
+        vcd_file,
+    }))
+}
+
 /// Result of saving a circuit.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct SaveResult {
@@ -838,6 +1027,7 @@ pub fn builder(ws: Workspace) -> ServerBuilder {
         .tool::<delete_chip>()
         .tool::<list_projects>()
         .tool::<create_project>()
+        .tool::<capture_waveform>()
         .tool::<machines::altair_start>()
         .tool::<machines::altair_key_in>()
         .tool::<machines::altair_panel>()

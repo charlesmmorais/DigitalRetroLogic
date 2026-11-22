@@ -849,6 +849,7 @@ dependencies = [
  "drl-core",
  "drl-engine-bitpar",
  "drl-engine-compiled",
+ "drl-engine-event",
  "drl-format",
 ]
 
@@ -859,6 +860,7 @@ dependencies = [
  "drl-check",
  "drl-core",
  "drl-engine-compiled",
+ "drl-engine-event",
  "drl-format",
  "drl-machines",
 ]

@@ -61,6 +61,7 @@ async fn advertises_tools_and_resources() {
             "altair_panel",
             "altair_run",
             "altair_start",
+            "capture_waveform",
             "check_circuit",
             "compare_reference",
             "create_project",
@@ -221,4 +222,40 @@ async fn dbl_circuits_work_with_the_dbl_dialect() {
     )
     .await;
     assert_eq!(structured(&r)["passed"], 4, "{r:?}");
+}
+
+#[tokio::test]
+async fn logic_analyzer_captures_a_shift_register() {
+    let (c, _) = client("wave");
+    // Two flip-flops in a row; the second needs its input still for 95 ns
+    // before the edge, but the first changes it 10 ns after each edge (90 ns before the next).
+    let src = "chip SHIFT2
+ in D
+ out Q:2, CLK
+ clk = CLOCK() with period=100ns
+ a = DFF(D, clk) with delay=10ns
+ b = DFF(a, clk) with delay=10ns, setup=95ns
+ Q = {b, a}
+ CLK = clk
+end
+";
+    let r = call(
+        &c,
+        "capture_waveform",
+        json!({ "source": src, "probes": ["CLK", "Q"], "time": "400ns", "trigger": "CLK", "pre": 2, "inputs": { "D": 1 } }),
+    )
+    .await;
+    let s = structured(&r);
+    assert_eq!(s["engine"], "event", "{s}");
+    assert_eq!(s["triggered_ns"], 50.0, "{s}");
+    let qs: Vec<(f64, &str)> = s["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["probe"] == "Q")
+        .map(|c| (c["ns"].as_f64().unwrap(), c["value"].as_str().unwrap()))
+        .collect();
+    assert_eq!(qs, vec![(60.0, "x1"), (160.0, "0x3")], "{s}");
+    assert_eq!(s["violation_count"], 1, "the second flip-flop's setup at 150 ns: {s}");
+    assert_eq!(s["violations"][0]["margin_ns"], 90.0, "{s}");
 }

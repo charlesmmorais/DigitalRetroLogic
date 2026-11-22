@@ -5,6 +5,8 @@
 //! pass) when they can; everything else runs on the compiled engine.
 #![forbid(unsafe_code)]
 
+pub mod capture;
+
 use std::collections::BTreeMap;
 use std::fmt;
 

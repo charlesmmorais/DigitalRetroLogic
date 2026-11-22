@@ -25,6 +25,11 @@ USAGE:
   drl projects                                list projects
   drl cpm <file.com> [MAX_INSTRUCTIONS]       run a CP/M .COM program on the 8080
                                               simulator (BDOS console output only)
+  drl trace <file> CHIP probes=A,B,... [time=10us] [trigger=NAME:rise|fall|change|VALUE]
+            [pre=N] [set=NAME:VALUE]... [engine=event|compiled] [out=FILE.vcd]
+                                              logic analyzer: run the chip (its clocks
+                                              and oscillators run), record the probes,
+                                              write a VCD file; report timing problems
   drl altair <tape> <loader.hex> [RAM_KB]     boot an Altair 8800 as in 1975: key the
                                               loader in on the front panel, sense
                                               switches A11/A10 up, RUN, read the tape;
@@ -212,6 +217,11 @@ fn run(args: &Args) -> Result<(), String> {
                 println!("{p}");
             }
         }
+        ["trace", file, chip, rest @ ..] => {
+            let (lib, chips, d) = load(args, file)?;
+            let c = pick(&lib, &chips, Some(chip))?.clone();
+            trace(&lib, &c, rest, options(d))?;
+        }
         ["altair", tape, loader, rest @ ..] if rest.len() <= 1 => {
             let ram_kb: usize = match rest.first() {
                 Some(n) => n.parse().map_err(|_| format!("'{n}' is not a RAM size in KiB"))?,
@@ -341,4 +351,100 @@ fn altair(tape: &str, loader: &str, ram_kb: usize) -> Result<(), String> {
             std::thread::sleep(rest);
         }
     }
+}
+
+/// The logic analyzer on the command line.
+fn trace(lib: &Library, c: &ChipDef, opts: &[&str], engine_opts: Options) -> Result<(), String> {
+    use drl_check::capture::{CaptureSpec, capture, parse_condition, parse_time};
+
+    let mut spec = CaptureSpec {
+        time_ps: 10_000_000,
+        pre: 1000,
+        event: true,
+        ..CaptureSpec::default()
+    };
+    let mut out = format!("{}.vcd", c.name.to_ascii_lowercase());
+    let num = |x: &str| -> Result<u64, String> {
+        let r = if let Some(h) = x.strip_prefix("0x") {
+            u64::from_str_radix(h, 16)
+        } else {
+            x.parse()
+        };
+        r.map_err(|_| format!("{x} is not a number"))
+    };
+    for o in opts {
+        let (k, v) = o.split_once('=').ok_or_else(|| format!("{o}: options are key=value"))?;
+        match k {
+            "probes" => {
+                spec.probes = v
+                    .split(',')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            }
+            "time" => spec.time_ps = parse_time(v).map_err(|e| e.to_string())?,
+            "pre" => spec.pre = v.parse().map_err(|_| format!("pre={v} is not a number"))?,
+            "out" => out = v.to_string(),
+            "engine" => {
+                spec.event = match v {
+                    "event" => true,
+                    "compiled" => false,
+                    _ => return Err("engine is event or compiled".into()),
+                }
+            }
+            "set" => {
+                let (n, x) = v.split_once(':').ok_or("set=NAME:VALUE")?;
+                spec.inputs.push((n.to_string(), num(x)?));
+            }
+            "trigger" => {
+                let (n, cond) = v.split_once(':').ok_or("trigger=NAME:rise|fall|change|VALUE")?;
+                spec.trigger = Some((n.to_string(), parse_condition(cond).map_err(|e| e.to_string())?));
+            }
+            _ => return Err(format!("unknown option {k}")),
+        }
+    }
+    let started = std::time::Instant::now();
+    let cap = capture(lib, c, &spec, engine_opts).map_err(|e| e.to_string())?;
+    std::fs::write(&out, cap.recorder.to_vcd()).map_err(|e| format!("cannot write {out}: {e}"))?;
+    println!(
+        "{} engine: {:.3} us simulated, {} events, {} setup/hold violations, {} bus conflicts",
+        cap.engine,
+        cap.end_ps as f64 / 1e6,
+        cap.events,
+        cap.violation_count,
+        cap.conflict_count
+    );
+    for v in cap.violations.iter().take(10) {
+        println!(
+            "  {} violation at {:.3} us: {} input {} changed {:.1} ns from the edge (needs {:.1} ns)",
+            v.kind,
+            v.time_ps as f64 / 1e6,
+            v.part,
+            v.input,
+            v.margin_ps as f64 / 1e3,
+            v.required_ps as f64 / 1e3
+        );
+    }
+    for k in cap.conflicts.iter().take(10) {
+        let dur = k.end_ps.map_or("still on".to_string(), |e| {
+            format!("{:.1} ns", (e - k.start_ps) as f64 / 1e3)
+        });
+        println!(
+            "  conflict on net {} at {:.3} us, {dur}",
+            k.net,
+            k.start_ps as f64 / 1e6
+        );
+    }
+    match (&spec.trigger, cap.recorder.triggered_at()) {
+        (Some(_), None) => println!("the trigger did not fire"),
+        (Some(_), Some(t)) => println!("triggered at {:.3} us", t as f64 / 1e6),
+        _ => {}
+    }
+    println!(
+        "{} changes on {} probes written to {out} ({:.2} s)",
+        cap.recorder.changes().count(),
+        cap.recorder.probes().len(),
+        started.elapsed().as_secs_f64()
+    );
+    Ok(())
 }
