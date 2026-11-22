@@ -59,7 +59,7 @@ The recommended option comes first; the owner's answer is recorded under
 | `netlist.rs` lexer/parser/exporter | `drl-format` (`.drl`) | New declarations (§9) |
 | `verify.rs` rule language | `drl-core::rules` | 64-bit values; runs on the bit-parallel engine |
 | `dbl-mcp` workspace, path sandbox, limits, tool set | `drl-mcp` | More tools (§10) |
-| `dbl-app` canvas and editor | `drl-app` (later phase) | Keeps the DLS-derived code under `LICENSE-DLS` |
+| `dbl-app` canvas and editor | `drl-app` (phase 6½) | Keeps the DLS-derived code under `LICENSE-DLS` |
 
 DBL and DTL circuits stay usable through import (§8).
 
@@ -382,6 +382,17 @@ Widths are any `:n` from 1 to 64; `inout` pins, `pull up/down`, `delay`,
 `oc` outputs, `bus`, `machine`, `slot` and `view` are new; the rest is
 DBL's syntax, so `.dbl` files mostly read as `.drl`.
 
+### 9.1b The editor's layouts
+
+The editor keeps no logic of its own. A drawn chip is saved as `.drl` text
+(every placed chip a named call, every wire an argument or a `wire ... ->`
+line, splitters as slices and joins) where the chip already lives, or in
+`Circuits/<CHIP>.drl`. Next to it, `Layout/<CHIP>.json` keeps the drawing
+(positions, rotations, wire paths, colours) and a hash of the chip's text;
+`Layout/editor.json` keeps the editor's settings and bottom bar. A layout
+whose hash no longer matches is rebuilt from the text, keeping the
+positions of the parts whose names are unchanged.
+
 ### 9.2 Import (`drl-import`)
 
 | Source | How | Notes |
@@ -454,7 +465,7 @@ crates/
   drl-import          .dbl, .dtl, Yosys JSON, Logisim importers
   drl-cli             `drl` command line (check, table, verify, run, trace)
   drl-mcp             MCP server
-  drl-app             egui app: front panels, terminal, analyzer, editor (later)
+  drl-app             egui app: front panels, terminal, analyzer, editor
 ```
 
 Dependencies point down only: `core` ← engines, `parts` ← `machines` ←
@@ -482,6 +493,7 @@ Every part and card is tested before the next uses it, as in B8.
 | 4 ✓ | **Milestone 1 — Altair 8800**: S-100 bus, CPU card, memory, 88-2SIO, front panel; app window with panel and terminal; `run_program`, `read_memory`, `compare_reference` in MCP | Done: 8K BASIC 3.2 boots from the 2SIO loader keyed in on the front panel (sense switches A11/A10, RUN, tape through the console) and answers at the terminal, on the transaction-level Altair (in the app, `drl altair` and the MCP machine tools) and on the pin-level Altair in `.drl` (8224 + 8080 + 8212, RAM and 2SIO cards on an S-100 bus), whose boot matches the transaction level instruction by instruction. The pin-level panel gives only MWRITE and the sense switches; it runs about 30 times slower than the real machine |
 | 5 ✓ | `drl-engine-event`: delays, inertial filtering, setup/hold, conflicts; logic analyzer, VCD; 74xx gate views; front panel as gate-level TTL from schematics | Done: the event engine (inertial delays, delta steps, pre-edge sampling, setup/hold, conflicts with durations) shares every part's behaviour with the compiled engine; the logic analyzer records around a trigger into VCD (`drl trace`, `capture_waveform`, the app's analyzer tab); `library/ttl74.drl` has 17 74LS parts with data sheet delays. The Altair's front panel is built from 74LS parts to the behaviour its manual describes (a design of ours, not the MITS schematic): programs keyed in with EXAMINE / DEPOSIT / DEPOSIT NEXT, SINGLE STEP and RUN match the transaction-level Altair lamp for lamp on both engines, with no setup/hold violation or bus conflict at data sheet delays; 8K BASIC boots through it (loader keyed in with DEPOSIT NEXT, sense switches, RUN, tape) on both engines, timing clean on the event engine |
 | 6 ✓ | Imports: Yosys JSON (gate-level 8080 from an open core), `.dbl`, Logisim | Done: `drl yosys` imports Yosys JSON (single-bit gates, muxes, flip-flops with asynchronous set/reset, latches); vm80a (a die-derived 8080 in Verilog, CC-BY 3.0) synthesises to 1 522 gates and 253 flip-flops and runs CPUDIAG and 8080PRE with the same bus cycles and T-states as the `pin` view, instruction for instruction. `drl logisim` imports Logisim-evolution circuits (the essential subset: gates, buffers, controlled buffers, pins, wires by coordinates, splitters, tunnels, constants, D flip-flops, subcircuits with their default or custom appearance); every command reads `.circ` files |
+| 6½ ✓ | The editor: DBL's canvas, bottom bar, wiring and menus on DRL's core | Done: chips drawn with boxes and wires simulate as they are drawn (compiled engine on its own thread, clocks in circuit time; widths 1–64, `x`/`z` shown, several drivers on a wire, SPLIT/JOIN/BITS, constants, terminals); saved as `.drl` text in `Circuits/` with the drawing in `Layout/<CHIP>.json` (with a hash of the chip's text); chips written as text open laid out in columns and follow changes to their text, keeping positions by part name; chips over 600 parts are used as boxes only |
 | 7 | Switch level: solver, Visual 6502 netlist; Apple I (6502, 6820 PIA, terminal) | Apple I monitor (Woz Monitor) runs on the transistor-level 6502 |
 | 8 | Floppy (88-DCDD) and CP/M; IMSAI 8080; PDP-8 | CP/M boots; PDP-8 runs FOCAL |
 

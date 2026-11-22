@@ -349,6 +349,61 @@ impl Project {
     }
 }
 
+impl Project {
+    /// Saves `src`, the text of chip `chip` alone, where the chip lives: in
+    /// place of its block in the file that defines it, or as
+    /// `Circuits/<chip>.drl` for a new chip. Returns the file name.
+    ///
+    /// # Errors
+    /// Compile errors (with the project), or I/O.
+    pub fn replace_chip(&mut self, chip: &str, src: &str) -> Result<String, String> {
+        let Some((fi, span)) = self.find(chip).map(|(i, s)| (i, s.clone())) else {
+            return self.save_source(chip, src, Dialect::Drl).map(|(f, _)| f);
+        };
+        let Some(f) = self.files.get(fi) else {
+            return Err("no such file".into());
+        };
+        if f.spans.len() <= 1 && f.dialect == Dialect::Drl {
+            let stem = f.name.trim_end_matches(".drl").to_string();
+            return self.save_source(&stem, src, Dialect::Drl).map(|(f, _)| f);
+        }
+        if f.dialect != Dialect::Drl {
+            return Err(format!(
+                "{chip} is in {}, a .dbl file; save it under another name",
+                f.name
+            ));
+        }
+        let (start, end) = block(&f.text, &span);
+        let mut lines: Vec<String> = f.text.lines().map(str::to_string).collect();
+        let end = end.min(lines.len());
+        lines.splice(start..end, src.trim_end().lines().map(str::to_string));
+        let text = lines.join("\n") + "\n";
+        let mut files = self.files.clone();
+        if let Some(x) = files.get_mut(fi) {
+            x.text = text.clone();
+        }
+        let units: Vec<Unit<'_>> = files
+            .iter()
+            .map(|f| Unit {
+                dialect: f.dialect,
+                text: &f.text,
+            })
+            .collect();
+        let results = compile_units(&units, &Library::new());
+        if let Some(r) = results.get(fi)
+            && !r.errors.is_empty()
+        {
+            let lines: Vec<String> = r.errors.iter().map(ToString::to_string).collect();
+            return Err(format!("the circuit has errors:\n{}", lines.join("\n")));
+        }
+        let name = files.get(fi).map(|f| f.name.clone()).unwrap_or_default();
+        fs::write(self.dir.join(CIRCUITS).join(&name), &text).map_err(|e| format!("cannot write the file: {e}"))?;
+        self.files = files;
+        self.recompile();
+        Ok(name)
+    }
+}
+
 /// Lines `[start, end)` (0-based) of a chip block and the comments above it.
 fn block(text: &str, span: &ChipSpan) -> (usize, usize) {
     let lines: Vec<&str> = text.lines().collect();

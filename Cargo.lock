@@ -837,12 +837,15 @@ name = "drl-app"
 version = "0.1.0"
 dependencies = [
  "drl-core",
+ "drl-engine-compiled",
  "drl-engine-event",
  "drl-format",
  "drl-machines",
  "eframe",
  "egui",
  "rfd",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

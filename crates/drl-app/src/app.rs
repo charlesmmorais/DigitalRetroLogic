@@ -9,7 +9,6 @@ use egui::{Color32, CornerRadius, FontId, RichText, Sense, vec2};
 use drl_machines::altair::{Altair, CLOCK_HZ, Switch, hex_image};
 
 use crate::panel;
-use crate::screenshot::Screenshot;
 use crate::terminal::{COLS, ROWS, Terminal};
 use crate::waveform::WaveView;
 
@@ -38,7 +37,8 @@ pub struct AltairApp {
     /// Lines a demo types, one at a time once the machine is quiet.
     script: VecDeque<Vec<u8>>,
     quiet_frames: u32,
-    screenshot: Option<Screenshot>,
+    /// Asks to go back to the main menu.
+    pub back: bool,
     view: View,
     wave: Option<WaveView>,
     wave_report: String,
@@ -53,8 +53,7 @@ fn media_dir() -> PathBuf {
 
 impl AltairApp {
     /// A powered-up Altair, stopped.
-    pub fn new(cc: &eframe::CreationContext<'_>) -> AltairApp {
-        cc.egui_ctx.set_visuals(egui::Visuals::dark());
+    pub fn new() -> AltairApp {
         let mut app = AltairApp {
             m: Altair::default(),
             term: Terminal::default(),
@@ -66,7 +65,7 @@ impl AltairApp {
             media_dir: media_dir(),
             script: VecDeque::new(),
             quiet_frames: 0,
-            screenshot: Screenshot::from_env(),
+            back: false,
             view: View::Altair,
             wave: None,
             wave_report: String::new(),
@@ -428,12 +427,13 @@ impl AltairApp {
 
 impl eframe::App for AltairApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        if let Some(shot) = self.screenshot.as_mut() {
-            shot.tick(ui.ctx());
-        }
         self.run_machine();
         egui::CentralPanel::default().show(ui, |ui| {
             ui.horizontal(|ui| {
+                if ui.button("\u{25c2} Main menu").clicked() {
+                    self.back = true;
+                }
+                ui.separator();
                 ui.selectable_value(&mut self.view, View::Altair, "Altair 8800");
                 ui.selectable_value(&mut self.view, View::Analyzer, "Logic analyzer");
             });

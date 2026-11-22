@@ -1,28 +1,108 @@
-//! DigitalRetroLogic: the Altair 8800 with its front panel and console.
+//! DigitalRetroLogic: the circuit editor and the Altair 8800 with its front
+//! panel and console.
 //!
-//! `DRL_MEDIA=<folder>` sets where tapes and loaders are looked for
-//! (default `media/altair`); `DRL_DEMO=basic` boots 8K BASIC and types a
-//! short session; `DRL_SCREENSHOT=<file.bmp>` saves a screenshot and exits.
+//! The window opens on the main menu: projects for the editor, and the
+//! machines. Development switches:
+//!
+//! - `DRL_DEMO=editor` opens the editor on a sample circuit;
+//!   `DRL_OPEN=<project folder>` (with `DRL_CHIP=<name>`) opens a project.
+//! - `DRL_DEMO=basic` boots 8K BASIC on the Altair and types a short
+//!   session; `DRL_DEMO=analyzer` shows the logic analyzer; `DRL_ALTAIR=1`
+//!   opens the Altair. `DRL_MEDIA=<folder>` sets where tapes and loaders are
+//!   looked for (default `media/altair`).
+//! - `DRL_SCREENSHOT=<file.bmp>` saves a screenshot and exits.
 #![forbid(unsafe_code)]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod edit;
 mod panel;
 mod screenshot;
 mod terminal;
 mod waveform;
 
+use edit::session::{MainMenu, MenuChoice, Session};
+
+/// What the window shows.
+enum Screen {
+    Menu,
+    Editor(Box<Session>),
+    Altair(Box<app::AltairApp>),
+}
+
+struct Root {
+    screen: Screen,
+    menu: MainMenu,
+    screenshot: Option<screenshot::Screenshot>,
+}
+
+impl Root {
+    fn new(cc: &eframe::CreationContext<'_>) -> Root {
+        let mut visuals = egui::Visuals::dark();
+        visuals.panel_fill = edit::theme::PANEL;
+        visuals.window_fill = egui::Color32::from_rgb(38, 38, 41);
+        cc.egui_ctx.set_theme(egui::ThemePreference::Dark);
+        cc.egui_ctx.set_visuals_of(egui::Theme::Dark, visuals);
+        let demo = std::env::var("DRL_DEMO").unwrap_or_default();
+        let altair = demo == "basic" || demo == "analyzer" || std::env::var_os("DRL_ALTAIR").is_some();
+        let screen = if altair {
+            Screen::Altair(Box::new(app::AltairApp::new()))
+        } else if let Some(s) = edit::demo::open_from_env() {
+            Screen::Editor(Box::new(s))
+        } else if demo == "editor" {
+            edit::demo::session().map_or(Screen::Menu, |s| Screen::Editor(Box::new(s)))
+        } else {
+            Screen::Menu
+        };
+        Root {
+            screen,
+            menu: MainMenu::default(),
+            screenshot: screenshot::Screenshot::from_env(),
+        }
+    }
+}
+
+impl eframe::App for Root {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if let Some(shot) = self.screenshot.as_mut() {
+            shot.tick(ui.ctx());
+        }
+        let back = match &mut self.screen {
+            Screen::Menu => {
+                match self.menu.show(ui) {
+                    Some(MenuChoice::Open(s)) => self.screen = Screen::Editor(s),
+                    Some(MenuChoice::Altair) => self.screen = Screen::Altair(Box::new(app::AltairApp::new())),
+                    None => {}
+                }
+                false
+            }
+            Screen::Editor(s) => edit::session::show(s, ui),
+            Screen::Altair(a) => {
+                eframe::App::ui(a.as_mut(), ui, frame);
+                a.back
+            }
+        };
+        if back {
+            self.screen = Screen::Menu;
+        }
+    }
+}
+
 fn main() -> eframe::Result {
+    // DRL_WINDOW=WIDTHxHEIGHT sets the initial size (handy for checking layouts).
+    let size = std::env::var("DRL_WINDOW")
+        .ok()
+        .and_then(|v| {
+            v.split_once('x')
+                .and_then(|(w, h)| Some([w.parse().ok()?, h.parse().ok()?]))
+        })
+        .unwrap_or([1280.0, 840.0]);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("DigitalRetroLogic — Altair 8800")
-            .with_inner_size([1060.0, 820.0])
-            .with_min_inner_size([900.0, 700.0]),
+            .with_title("DigitalRetroLogic")
+            .with_inner_size(size)
+            .with_min_inner_size([900.0, 600.0]),
         ..Default::default()
     };
-    eframe::run_native(
-        "DigitalRetroLogic",
-        options,
-        Box::new(|cc| Ok(Box::new(app::AltairApp::new(cc)))),
-    )
+    eframe::run_native("DigitalRetroLogic", options, Box::new(|cc| Ok(Box::new(Root::new(cc)))))
 }

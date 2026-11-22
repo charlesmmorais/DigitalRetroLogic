@@ -21,16 +21,57 @@ event-driven engine runs it with data sheet gate delays and checks setup
 and hold times; a logic analyzer records waveforms into VCD. Verilog comes
 in through Yosys and Logisim-evolution circuits import directly; a
 gate-level 8080, synthesised from a die-derived Verilog core, runs the CPU
-tests bus cycle for bus cycle like the pin-level one. Next: switch level
-and the Apple I.
+tests bus cycle for bus cycle like the pin-level one. The app has a circuit
+editor in the manner of DigitalBinaryLogic, drawing chips that are saved as
+`.drl` text. Next: switch level and the Apple I.
+
+## The editor
+
+![The editor: a half adder, a clock divided by a flip-flop, a nibble taken apart](docs/editor.png)
+
+`cargo run --release -p drl-app` opens on the main menu: create or open a
+project, or start the Altair 8800. The editor is DigitalBinaryLogic's (after
+Sebastian Lague's Digital Logic Sim) on DigitalRetroLogic's core: place
+chips from the bottom bar or the search field, draw wires, click inputs, and
+the circuit runs as you draw it, with its clocks ticking in circuit time.
+
+- Any width from 1 to 64 bits: right-click a gate, pin or memory to change
+  its width, a gate's number of inputs, a memory's address bits, or a
+  built-in's options (`period=1us`, `delay=10ns`, `data=[...]`). Typing a
+  key such as `AND:16x4` or `RAM:8@12` in the search places that box.
+- Wires show 1, 0, `z` (black: nothing drives it) and `x` (magenta:
+  unknown or a bus conflict); several outputs may drive one wire.
+- SPLIT and JOIN boxes take buses apart and put them together; a TERMINAL
+  shows what it prints, and takes keys after a click on its screen.
+- Saving writes the chip as `.drl` text into the project's `Circuits/`
+  folder, like every other circuit, and how it is drawn into `Layout/`.
+  Chips written as text (by hand, by the command line or by an AI model
+  through MCP) open drawn in columns from inputs to outputs; when their
+  text changes, the open chip follows, keeping the positions of parts whose
+  names did not change. **Show .drl Text** in the menu shows the text.
+- The parts the editor powers up at 0, as DigitalBinaryLogic does;
+  Preferences can make them start unknown (`x`), as real chips do.
+- Chips of more than 600 parts (such as the gate-level 8080) are used as
+  boxes; their insides are not drawn.
+
+| Action | How |
+| --- | --- |
+| Place a chip | click it in the bottom bar (or search), then click the canvas (Shift keeps placing) |
+| Wire | click a pin, click to add bends, click the target pin (Shift: straight) |
+| Branch a wire | click an existing wire |
+| Toggle an input | click it; on a bus, click the bit (most significant top left) |
+| Select / move | click or drag a box; drag to move (Ctrl snaps to the grid) |
+| Delete | Delete / Backspace, or right-click → Delete |
+| Undo / redo, duplicate, rotate | Ctrl+Z / Ctrl+Y, Ctrl+D, R / Shift+R |
+| Save chip | Ctrl+S |
+| Pan / zoom | middle or right drag / mouse wheel |
 
 ## Altair 8800
 
 ![The Altair 8800 in DigitalRetroLogic running 8K BASIC 3.2](docs/altair.png)
 
-```bash
-cargo run --release -p drl-app
-```
+In the app, **Altair 8800** on the main menu opens the machine
+(`DRL_ALTAIR=1 cargo run --release -p drl-app` goes straight to it).
 
 The window shows the front panel (status, address and data lamps; the 16
 address/data switches, A15-A8 doubling as sense switches; STOP/RUN,
@@ -214,7 +255,7 @@ drl table examples/logisim/half_adder.circ MAIN
 | `drl-import` | `.dbl`, Yosys JSON netlists, Logisim-evolution circuits |
 | `drl-cli` | `drl` command line |
 | `drl-mcp` | MCP server for AI models |
-| `drl-app` | egui app: the Altair's front panel and terminal |
+| `drl-app` | egui app: the circuit editor; the Altair's front panel, terminal and logic analyzer |
 
 ## Build
 
@@ -240,5 +281,6 @@ Commons Attribution 3.0 license (see its README).
 
 ## License
 
-MIT (see `LICENSE`). Code later ported from Digital Logic Sim-derived parts of
-DBL/DTL (the editor) will carry Sebastian Lague's MIT notice in `LICENSE-DLS`.
+MIT (see `LICENSE`). The editor (`crates/drl-app/src/edit`) is ported from
+DigitalBinaryLogic, itself derived from Sebastian Lague's Digital Logic Sim;
+that code also carries Sebastian Lague's MIT notice in `LICENSE-DLS`.
