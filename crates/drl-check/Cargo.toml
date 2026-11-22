@@ -1,0 +1,15 @@
+[package]
+name = "drl-check"
+description = "Truth tables, rule verification and test cases for DigitalRetroLogic chips"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+drl-core.workspace = true
+drl-engine-bitpar.workspace = true
+drl-engine-compiled.workspace = true
+
+[lints]
+workspace = true

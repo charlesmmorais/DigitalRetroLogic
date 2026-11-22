@@ -11,6 +11,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "drl-check"
+version = "0.1.0"
+dependencies = [
+ "drl-core",
+ "drl-engine-bitpar",
+ "drl-engine-compiled",
+]
+
+[[package]]
 name = "drl-cli"
 version = "0.1.0"
 dependencies = [
