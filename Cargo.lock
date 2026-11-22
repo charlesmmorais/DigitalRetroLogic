@@ -865,6 +865,7 @@ dependencies = [
  "drl-engine-compiled",
  "drl-engine-event",
  "drl-format",
+ "drl-import",
  "drl-machines",
 ]
 
@@ -911,6 +912,7 @@ dependencies = [
  "drl-core",
  "drl-engine-compiled",
  "drl-format",
+ "serde_json",
 ]
 
 [[package]]

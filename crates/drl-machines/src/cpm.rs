@@ -107,6 +107,64 @@ pub fn bdos(cpu: &Cpu, ram: &mut Ram, out: &mut Vec<u8>) {
     out.truncate(MAX_OUTPUT);
 }
 
+/// Port the [`bios_image`] BDOS prints on.
+pub const CONSOLE_PORT: u8 = 0x01;
+
+/// A 64 KiB image for running a `.COM` program on a real (pin- or
+/// gate-level) 8080 with no traps: `program` at 0100h; a boot loader at
+/// F040h, reached from RESET by `JMP F040h` at 0000h, that sets SP and jumps
+/// to 0100h the first time and halts the second (a warm boot ends the run);
+/// a BDOS at F000h (reached by `CALL 5`) that prints with `OUT 1`
+/// (functions 2 and 9).
+pub fn bios_image(program: &[u8]) -> Vec<u8> {
+    let mut m = vec![0u8; 65536];
+    let start = usize::from(TPA);
+    let end = (start + program.len()).min(0xF000);
+    if let (Some(dst), Some(src)) = (m.get_mut(start..end), program.get(..end - start)) {
+        dst.copy_from_slice(src);
+    }
+    #[rustfmt::skip]
+    let low: [(usize, &[u8]); 2] = [
+        (0x0000, &[0xC3, 0x40, 0xF0]), // JMP F040
+        (0x0005, &[0xC3, 0x00, 0xF0]), // JMP F000 (CALL 5); 0006h holds F000h, the top of memory
+    ];
+    #[rustfmt::skip]
+    let bdos: [u8; 24] = [
+        0x79,             // F000 MOV A,C
+        0xFE, 0x02,       // F001 CPI 2
+        0xCA, 0x14, 0xF0, // F003 JZ F014
+        0xFE, 0x09,       // F006 CPI 9
+        0xC0,             // F008 RNZ
+        0x1A,             // F009 LDAX D
+        0xFE, b'$',       // F00A CPI '$'
+        0xC8,             // F00C RZ
+        0xD3, 0x01,       // F00D OUT 1
+        0x13,             // F00F INX D
+        0xC3, 0x09, 0xF0, // F010 JMP F009
+        0x00,             // F013
+        0x7B,             // F014 MOV A,E
+        0xD3, 0x01,       // F015 OUT 1
+        0xC9,             // F017 RET
+    ];
+    #[rustfmt::skip]
+    let boot: [u8; 18] = [
+        0x3A, 0x80, 0xF0, // F040 LDA F080 (booted already?)
+        0xB7,             // F043 ORA A
+        0xC2, 0x51, 0xF0, // F044 JNZ F051
+        0x3C,             // F047 INR A
+        0x32, 0x80, 0xF0, // F048 STA F080
+        0x31, 0x00, 0xF0, // F04B LXI SP,F000
+        0xC3, 0x00, 0x01, // F04E JMP 0100
+        0x76,             // F051 HLT
+    ];
+    for (at, bytes) in low.iter().copied().chain([(0xF000, &bdos[..]), (0xF040, &boot[..])]) {
+        if let Some(dst) = m.get_mut(at..at + bytes.len()) {
+            dst.copy_from_slice(bytes);
+        }
+    }
+    m
+}
+
 /// Runs a CP/M `.COM` program for at most `max_instructions`.
 ///
 /// # Errors

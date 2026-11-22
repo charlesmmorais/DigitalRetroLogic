@@ -23,6 +23,8 @@ USAGE:
   drl export CHIP -p PROJECT                  a project chip's source
   drl new NAME                                create a project
   drl projects                                list projects
+  drl yosys <netlist.json> [MODULE] [CHIP]     a Yosys JSON netlist (synthesised Verilog)
+                                              as .drl text, on standard output
   drl cpm <file.com> [MAX_INSTRUCTIONS]       run a CP/M .COM program on the 8080
                                               simulator (BDOS console output only)
   drl trace <file> CHIP probes=A,B,... [time=10us] [trigger=NAME:rise|fall|change|VALUE]
@@ -228,6 +230,12 @@ fn run(args: &Args) -> Result<(), String> {
                 None => drl_machines::altair::DEFAULT_RAM / 1024,
             };
             altair(tape, loader, ram_kb)?;
+        }
+        ["yosys", file, rest @ ..] if rest.len() <= 2 => {
+            let json = std::fs::read_to_string(file).map_err(|e| format!("cannot read {file}: {e}"))?;
+            let r = drl_import::yosys::to_drl(&json, rest.first().copied(), rest.get(1).copied())?;
+            print!("{}", r.drl);
+            eprintln!("{}: {} cells", r.chip, r.cells.values().sum::<usize>());
         }
         ["cpm", file, rest @ ..] if rest.len() <= 1 => {
             let max: u64 = match rest.first() {

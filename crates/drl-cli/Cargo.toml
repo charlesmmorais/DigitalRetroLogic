@@ -16,6 +16,7 @@ drl-core.workspace = true
 drl-engine-compiled.workspace = true
 drl-engine-event.workspace = true
 drl-format.workspace = true
+drl-import.workspace = true
 drl-machines.workspace = true
 
 [lints]

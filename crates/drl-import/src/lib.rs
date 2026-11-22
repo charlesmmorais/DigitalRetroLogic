@@ -4,9 +4,11 @@
 //! [`Dialect::Dbl`] dialect of `drl-format`: DBL's built-ins (NAND, splits
 //! and merges, RAM-64K, TERMINAL, ...) map onto DRL primitives, and
 //! unconnected inputs read 0 as in DBL. Run them with `Init::Zero`, the
-//! power-up DBL assumes. Yosys JSON and Logisim importers come later
-//! (see `docs/DESIGN.md`).
+//! power-up DBL assumes. [`yosys`] turns Yosys JSON netlists (synthesised
+//! Verilog) into `.drl`.
 #![forbid(unsafe_code)]
+
+pub mod yosys;
 
 use drl_core::Library;
 use drl_format::{Dialect, FormatError, Unit, compile_units};

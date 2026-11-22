@@ -1,0 +1,8 @@
+read_verilog vm80a.v
+hierarchy -check -top vm80a_core
+synth -flatten -top vm80a_core
+dfflegalize -cell $_DFF_P_ 01 -cell $_DFF_PP0_ 01 -cell $_DFF_PP1_ 01
+abc -g AND,NAND,OR,NOR,XOR,XNOR,MUX
+opt_clean
+stat
+write_json vm80a_core.json
