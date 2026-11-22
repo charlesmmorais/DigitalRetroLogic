@@ -14,7 +14,7 @@ use drl_format::{Dialect, compile};
 const HELP: &str = "drl - DigitalRetroLogic command line
 
 USAGE:
-  drl check <file.drl|.dbl>... [-p PROJECT]   compile; print each chip's pins
+  drl check <file>... [-p PROJECT]            compile; print each chip's pins
   drl table <file> [CHIP] [-p PROJECT]        truth table (up to 12 input bits)
   drl verify <file> CHIP 'RULE' [-p PROJECT]  check a rule for every input combination
   drl stats <file> CHIP [-p PROJECT]          size of the flattened netlist
@@ -25,6 +25,8 @@ USAGE:
   drl projects                                list projects
   drl yosys <netlist.json> [MODULE] [CHIP]     a Yosys JSON netlist (synthesised Verilog)
                                               as .drl text, on standard output
+  drl logisim <file.circ> [CIRCUIT]           a Logisim-evolution circuit (and the
+                                              subcircuits it uses) as .drl text
   drl cpm <file.com> [MAX_INSTRUCTIONS]       run a CP/M .COM program on the 8080
                                               simulator (BDOS console output only)
   drl trace <file> CHIP probes=A,B,... [time=10us] [trigger=NAME:rise|fall|change|VALUE]
@@ -43,7 +45,9 @@ OPTIONS:
   --projects-dir DIR   where projects live (default: DRL_PROJECTS_DIR, or
                        Documents/DigitalRetroLogic/Projects)
 
-Files ending in .dbl are read as DigitalBinaryLogic circuits.
+Files ending in .dbl are read as DigitalBinaryLogic circuits, and files
+ending in .circ as Logisim-evolution circuits (the main one, with the
+subcircuits it uses).
 Rule syntax: see docs/DRL-FORMAT.md, e.g. 'S + 256*COUT == X + Y + CIN'.
 ";
 
@@ -89,6 +93,14 @@ fn open_project(args: &Args) -> Result<Option<Project>, String> {
 
 fn read_source(path: &str) -> Result<(String, Dialect), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+    if path.to_ascii_lowercase().ends_with(".circ") {
+        // A Logisim circuit: its main circuit and the subcircuits it uses.
+        let r = drl_import::logisim::to_drl(&text, None).map_err(|e| format!("{path}: {e}"))?;
+        for w in &r.warnings {
+            eprintln!("warning: {w}");
+        }
+        return Ok((r.drl, Dialect::Drl));
+    }
     Ok((text, Dialect::of_file(path).unwrap_or_default()))
 }
 
@@ -236,6 +248,15 @@ fn run(args: &Args) -> Result<(), String> {
             let r = drl_import::yosys::to_drl(&json, rest.first().copied(), rest.get(1).copied())?;
             print!("{}", r.drl);
             eprintln!("{}: {} cells", r.chip, r.cells.values().sum::<usize>());
+        }
+        ["logisim", file, rest @ ..] if rest.len() <= 1 => {
+            let xml = std::fs::read_to_string(file).map_err(|e| format!("cannot read {file}: {e}"))?;
+            let r = drl_import::logisim::to_drl(&xml, rest.first().copied())?;
+            print!("{}", r.drl);
+            for w in &r.warnings {
+                eprintln!("warning: {w}");
+            }
+            eprintln!("{}: chips {}", r.top, r.chips.join(", "));
         }
         ["cpm", file, rest @ ..] if rest.len() <= 1 => {
             let max: u64 = match rest.first() {

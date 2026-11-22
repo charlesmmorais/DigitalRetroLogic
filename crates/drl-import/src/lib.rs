@@ -5,9 +5,10 @@
 //! and merges, RAM-64K, TERMINAL, ...) map onto DRL primitives, and
 //! unconnected inputs read 0 as in DBL. Run them with `Init::Zero`, the
 //! power-up DBL assumes. [`yosys`] turns Yosys JSON netlists (synthesised
-//! Verilog) into `.drl`.
+//! Verilog) into `.drl`, and [`logisim`] Logisim-evolution circuits.
 #![forbid(unsafe_code)]
 
+pub mod logisim;
 pub mod yosys;
 
 use drl_core::Library;

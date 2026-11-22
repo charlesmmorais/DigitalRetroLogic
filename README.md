@@ -13,13 +13,16 @@ multi-phase clocks, real chips (74xx, 8080 family), and several levels of
 detail — transistor, gate, behavioral — interchangeable per chip and checked
 against each other.
 
-**Status:** phases 1–5 of the [roadmap](docs/DESIGN.md#13-roadmap) are
+**Status:** phases 1–6 of the [roadmap](docs/DESIGN.md#13-roadmap) are
 done. An Altair 8800 boots Altair 8K BASIC 3.2 from its front panel and
 paper tape, at transaction level (real time and faster) and at pin level on
 an S-100 bus, where its front panel is built from 74LS TTL parts. An
 event-driven engine runs it with data sheet gate delays and checks setup
-and hold times; a logic analyzer records waveforms into VCD. Next: Verilog
-(Yosys) and Logisim import, and a gate-level 8080.
+and hold times; a logic analyzer records waveforms into VCD. Verilog comes
+in through Yosys and Logisim-evolution circuits import directly; a
+gate-level 8080, synthesised from a die-derived Verilog core, runs the CPU
+tests bus cycle for bus cycle like the pin-level one. Next: switch level
+and the Apple I.
 
 ## Altair 8800
 
@@ -98,6 +101,8 @@ programs against the reference model, also with its RAM clocked by `CLK`.
 | `drl cpm <file.com>` | run a CP/M program on the 8080 simulator |
 | `drl altair <tape> <loader.hex>` | boot an Altair 8800 and use its console |
 | `drl trace <file> CHIP probes=... time=...` | logic analyzer: record probes, write a VCD, report timing problems |
+| `drl yosys <netlist.json> [MODULE] [CHIP]` | a Yosys JSON netlist as `.drl` |
+| `drl logisim <file.circ> [CIRCUIT]` | a Logisim-evolution circuit as `.drl` |
 
 ```bash
 cargo run -p drl-cli -- verify examples/drl/basics.drl ADD8 "S + 256*COUT == X + Y + CIN"
@@ -151,10 +156,37 @@ is a complete 8080 system. The same test programs run on the pins, with
 every instruction's bus cycles, T-states and registers compared with the
 simulator, including with wait states.
 
+A third view is the gate-level 8080: [third_party/vm80a](third_party/vm80a)
+holds vm80a, a Verilog replica of the 8080 made from photographs of its
+die (CC-BY 3.0), and its synthesis by Yosys into `.drl` (1 522 gates, 253
+flip-flops). It runs CPUDIAG and 8080PRE with the same bus cycles, in the
+same order, in the same T-states as the pin-level `I8080`, instruction for
+instruction (`cargo test --release -p drl-machines --test gate8080`).
+
 The test programs are not in the repository: put them in
 `media/cpu_tests/` (ignored by git). The tests check each file's SHA-256
 and skip files that are missing. They come from the `cpu_tests` folder of
 [superzazu/8080](https://github.com/superzazu/8080).
+
+## Importing Verilog and Logisim
+
+Verilog comes in through [Yosys](https://yosyshq.net/yosys/) (`pip install
+yowasp-yosys`): synthesise to simple cells, write JSON, import:
+
+```bash
+yowasp-yosys -s third_party/vm80a/synth.ys     # read_verilog, synth, abc, write_json
+drl yosys vm80a_core.json vm80a_core VM80A_CORE > vm80a_core.drl
+```
+
+Logisim-evolution circuits (`.circ`) import with their subcircuits: gates
+(any width, inputs, size, facing, negated inputs), buffers, controlled
+buffers, pins, wires, splitters, tunnels, constants, power, ground, D
+flip-flops. Every command also reads `.circ` files directly:
+
+```bash
+drl logisim examples/logisim/half_adder.circ          # the .drl text
+drl table examples/logisim/half_adder.circ MAIN
+```
 
 ## Speed
 
@@ -163,6 +195,7 @@ and skip files that are missing. They come from the `cpu_tests` folder of
 | B8 ALU (`ALU8`), all 1 048 576 inputs against its rule | about 3 s (release), bit-parallel |
 | 8080 simulator, 8080EXER (2.9 G instructions, 23.8 G T-states) | about 15 s: about 800 times a 2 MHz 8080 |
 | B8 computer, all NAND gates (1 888 gates, 2 463 nets) | about 11 000 clock cycles/s (`cargo run --release -p drl-import --example b8_speed`) |
+| Gate-level 8080 (vm80a), compiled engine | about 400 instructions/s |
 
 (Development machine; numbers vary.)
 
@@ -178,7 +211,7 @@ and skip files that are missing. They come from the `cpu_tests` folder of
 | `drl-parts` | Primitives, 74xx TTL, 8080 family, memories, UARTs |
 | `drl-machines` | S-100 bus, cards, Altair 8800, transaction tier |
 | `drl-format` | `.drl` text format, projects, HEX/binary/media loaders |
-| `drl-import` | `.dbl` today; Yosys JSON, Logisim later |
+| `drl-import` | `.dbl`, Yosys JSON netlists, Logisim-evolution circuits |
 | `drl-cli` | `drl` command line |
 | `drl-mcp` | MCP server for AI models |
 | `drl-app` | egui app: the Altair's front panel and terminal |
@@ -201,6 +234,9 @@ On Windows a running `.exe` cannot be overwritten: close it, or rename it
 
 Altair BASIC, CP/M and most period ROMs are copyrighted and are not included.
 Put your own images in a project's `media/` folder (ignored by git).
+
+`third_party/vm80a` is the 1801BM1 project's vm80a core, under the Creative
+Commons Attribution 3.0 license (see its README).
 
 ## License
 

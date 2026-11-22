@@ -3,7 +3,7 @@
 `.drl` is a plain-text way to describe chips for **DigitalRetroLogic**,
 written by people and by AI models. It extends DigitalBinaryLogic's `.dbl`:
 a `.dbl` file is (almost) a valid `.drl` file, and `.dbl` files are still
-read as such (see [DBL files](#9-dbl-files)).
+read as such (see [DBL files](#10-dbl-files)).
 
 If you are an AI model asked to build a circuit: read this page, write a
 `.drl` source, then check and test it with the MCP tools `check_circuit`,
@@ -306,7 +306,26 @@ NAME      = identifier | '"' text '"' ;
 CHIPNAME  = NAME | word with '-' such as RAM-64K, 8-16BIT ;
 ```
 
-## 9. DBL files
+## 9. Imported circuits
+
+`drl yosys` turns a Yosys JSON netlist into a chip: synthesise to simple
+cells first (`synth -flatten`, `dfflegalize`, `abc -g
+AND,NAND,OR,NOR,XOR,XNOR,MUX`; see
+[third_party/vm80a/synth.ys](../third_party/vm80a/synth.ys)). Every Yosys
+bit becomes a net `n<bit>`, every flip-flop with a reset a `DFFSR`.
+
+`drl logisim` turns a Logisim-evolution circuit and its subcircuits into
+chips, one per circuit; every command reads `.circ` files directly (their
+main circuit). Pins become pins (by label; unlabelled ones are named after
+their location), wires join where an end touches another wire's end or
+side, a gate input with nothing connected is left out as Logisim does, and
+other unconnected inputs read `0`. Supported: AND, OR, NAND, NOR, XOR,
+XNOR (width, inputs, size, facing, negated inputs, `0Z` output), NOT,
+Buffer, Controlled Buffer and Inverter, Pin, Splitter, Tunnel, Constant,
+Power, Ground, D Flip-Flop, subcircuits (`logisim_evolution`, `classic` or
+custom appearance, facing as drawn); probes and text are ignored.
+
+## 10. DBL files
 
 Files ending in `.dbl` are DigitalBinaryLogic circuits. They compile with
 DBL's built-ins (`NAND`, `3-STATE-8`, splits and merges such as `8-4BIT`,
