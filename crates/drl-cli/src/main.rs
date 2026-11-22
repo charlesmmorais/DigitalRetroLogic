@@ -25,6 +25,11 @@ USAGE:
   drl projects                                list projects
   drl cpm <file.com> [MAX_INSTRUCTIONS]       run a CP/M .COM program on the 8080
                                               simulator (BDOS console output only)
+  drl altair <tape> <loader.hex> [RAM_KB]     boot an Altair 8800 as in 1975: key the
+                                              loader in on the front panel, sense
+                                              switches A11/A10 up, RUN, read the tape;
+                                              then type at its console (lines end with
+                                              RETURN; end of input quits)
 
 OPTIONS:
   -p, --project NAME   project whose chips the file may use
@@ -207,6 +212,13 @@ fn run(args: &Args) -> Result<(), String> {
                 println!("{p}");
             }
         }
+        ["altair", tape, loader, rest @ ..] if rest.len() <= 1 => {
+            let ram_kb: usize = match rest.first() {
+                Some(n) => n.parse().map_err(|_| format!("'{n}' is not a RAM size in KiB"))?,
+                None => drl_machines::altair::DEFAULT_RAM / 1024,
+            };
+            altair(tape, loader, ram_kb)?;
+        }
         ["cpm", file, rest @ ..] if rest.len() <= 1 => {
             let max: u64 = match rest.first() {
                 Some(n) => n
@@ -244,6 +256,89 @@ fn main() -> ExitCode {
         Err(e) => {
             eprintln!("{e}");
             ExitCode::FAILURE
+        }
+    }
+}
+
+/// Boots an Altair 8800 from a tape and a HEX loader, then connects its
+/// console to stdin/stdout, running at the real 2 MHz.
+fn altair(tape: &str, loader: &str, ram_kb: usize) -> Result<(), String> {
+    use std::io::{BufRead, Write};
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    use drl_machines::altair::{Altair, CLOCK_HZ, Switch, hex_image};
+
+    if !(1..=64).contains(&ram_kb) {
+        return Err("RAM goes from 1 to 64 KiB".into());
+    }
+    let tape = std::fs::read(tape).map_err(|e| format!("cannot read {tape}: {e}"))?;
+    let hex = std::fs::read_to_string(loader).map_err(|e| format!("cannot read {loader}: {e}"))?;
+    let (start, boot) = hex_image(&hex)?;
+    let mut m = Altair::new(ram_kb * 1024);
+    m.key_in(start, &boot);
+    m.switches = 0x0C00;
+    m.press(Switch::Run);
+    if !m.type_bytes(&tape) {
+        return Err("the tape is too long".into());
+    }
+    eprintln!(
+        "[Altair 8800, {ram_kb} KiB: loader keyed in at {start:04X}h, sense switches 0Ch, RUN, tape in the reader]"
+    );
+    let (tx, rx) = mpsc::channel::<Option<String>>();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines() {
+            if tx.send(line.ok()).is_err() {
+                return;
+            }
+        }
+        let _ = tx.send(None);
+    });
+    let slice = CLOCK_HZ / 100; // 10 ms of 8080 time
+    let mut out = std::io::stdout();
+    let mut pending: std::collections::VecDeque<Vec<u8>> = std::collections::VecDeque::new();
+    let mut eof = false;
+    let mut quiet = 0u32; // 10 ms slices without output
+    loop {
+        let t = Instant::now();
+        let ran = m.run(slice);
+        let text = m.take_output();
+        if text.is_empty() {
+            quiet = quiet.saturating_add(1);
+        } else {
+            quiet = 0;
+            let shown: Vec<u8> = text.into_iter().filter(|&b| b != 0).collect();
+            out.write_all(&shown).map_err(|e| e.to_string())?;
+            out.flush().map_err(|e| e.to_string())?;
+        }
+        while let Ok(line) = rx.try_recv() {
+            match line {
+                Some(l) => {
+                    let mut keys = l.into_bytes();
+                    keys.push(0x0D); // RETURN
+                    pending.push_back(keys);
+                }
+                None => eof = true,
+            }
+        }
+        // Type the next line once the machine has read everything and gone
+        // quiet, as a person typing after a prompt.
+        if quiet >= 10 && m.sio[0].rx_pending() == 0 {
+            match pending.pop_front() {
+                Some(keys) => {
+                    m.type_bytes(&keys);
+                    quiet = 0;
+                }
+                None if eof || ran == 0 => {
+                    println!();
+                    return Ok(());
+                }
+                None => {}
+            }
+        }
+        // Real time: 10 ms of 2 MHz per 10 ms of wall time.
+        if let Some(rest) = Duration::from_millis(10).checked_sub(t.elapsed()) {
+            std::thread::sleep(rest);
         }
     }
 }

@@ -170,6 +170,8 @@ dependencies = [
  "drl-core",
  "drl-engine-compiled",
  "drl-format",
+ "drl-machines",
+ "drl-parts",
  "flymcprust",
  "schemars",
  "serde",

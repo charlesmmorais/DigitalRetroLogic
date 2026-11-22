@@ -21,6 +21,8 @@ use flymcprust::{BuildError, ServerBuilder};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+pub mod machines;
+
 /// The `.drl` format reference, served as a resource.
 pub const FORMAT_DOC: &str = include_str!("../../../docs/DRL-FORMAT.md");
 /// The design document, served as a resource.
@@ -38,6 +40,7 @@ pub struct Workspace {
     projects_dir: PathBuf,
     default_project: Option<PathBuf>,
     write_lock: Mutex<()>,
+    pub(crate) sessions: Mutex<machines::Sessions>,
 }
 
 impl Workspace {
@@ -57,6 +60,7 @@ impl Workspace {
             projects_dir,
             default_project,
             write_lock: Mutex::new(()),
+            sessions: Mutex::new(machines::Sessions::default()),
         }
     }
 
@@ -92,6 +96,31 @@ impl Workspace {
             Some(dir) => Ok(Some(self.open(&dir)?)),
             None => Ok(None),
         }
+    }
+
+    /// A file of the project's `media/` folder, by plain name.
+    pub(crate) fn media(&self, project: Option<&str>, name: &str) -> Result<Vec<u8>, ToolError> {
+        let dir = self.require_project(project)?;
+        let name = name.trim();
+        if !project::is_plain_name(name) {
+            return Err(ToolError::user(
+                "media files are named by their file name in the project's media folder, not by a path",
+            ));
+        }
+        let path = dir.join("media").join(name);
+        let len = std::fs::metadata(&path)
+            .map(|m| m.len())
+            .map_err(|_| ToolError::user(format!("there is no file '{name}' in the project's media folder")))?;
+        if len > machines::MAX_MEDIA_BYTES {
+            return Err(ToolError::user(format!(
+                "'{name}' is larger than {} bytes",
+                machines::MAX_MEDIA_BYTES
+            )));
+        }
+        std::fs::read(&path).map_err(|e| {
+            tracing::warn!(error = %e, "cannot read media");
+            ToolError::user(format!("cannot read '{name}'"))
+        })
     }
 
     fn require_project(&self, name: Option<&str>) -> Result<PathBuf, ToolError> {
@@ -809,6 +838,16 @@ pub fn builder(ws: Workspace) -> ServerBuilder {
         .tool::<delete_chip>()
         .tool::<list_projects>()
         .tool::<create_project>()
+        .tool::<machines::altair_start>()
+        .tool::<machines::altair_key_in>()
+        .tool::<machines::altair_panel>()
+        .tool::<machines::altair_load_tape>()
+        .tool::<machines::altair_run>()
+        .tool::<machines::machine_state>()
+        .tool::<machines::read_memory>()
+        .tool::<machines::disassemble>()
+        .tool::<machines::machine_stop>()
+        .tool::<machines::compare_reference>()
         .resource::<format_reference>()
         .resource::<design_reference>()
         .resource::<example_basics>()
