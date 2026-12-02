@@ -342,3 +342,545 @@ chip SN74LS283
   S = XOR(p, {c3, c2, c1, C0})
   C4 = OR(g[3], AND(p[3], c3))
 end
+
+# ---- Batch 1 of the 74LS library (TI data sheets, typical values) ----
+
+# Quadruple 2-input NAND with open-collector outputs.
+chip SN74LS03
+  in  A1, B1, A2, B2, A3, B3, A4, B4
+  out Y1, Y2, Y3, Y4
+  delay rise 17ns fall 15ns
+  n1 = NAND(A1, B1) with delay=0ns
+  n2 = NAND(A2, B2) with delay=0ns
+  n3 = NAND(A3, B3) with delay=0ns
+  n4 = NAND(A4, B4) with delay=0ns
+  Y1 = OC(n1)
+  Y2 = OC(n2)
+  Y3 = OC(n3)
+  Y4 = OC(n4)
+end
+
+# Hex Schmitt-trigger inverter (the hysteresis, 0.8 V typical, is not
+# simulated: inputs are logic levels).
+chip SN74LS14
+  in  A1, A2, A3, A4, A5, A6
+  out Y1, Y2, Y3, Y4, Y5, Y6
+  delay rise 15ns fall 15ns
+  Y1 = NOT(A1)
+  Y2 = NOT(A2)
+  Y3 = NOT(A3)
+  Y4 = NOT(A4)
+  Y5 = NOT(A5)
+  Y6 = NOT(A6)
+end
+
+# Dual J-K(bar) flip-flop, rising edge, preset and clear.
+chip SN74LS109
+  in  J1, K1_N, CLK1, PRE1_N, CLR1_N, J2, K2_N, CLK2, PRE2_N, CLR2_N
+  out Q1, Q1_N, Q2, Q2_N
+  delay rise 13ns fall 25ns
+  n1 = OR(AND(J1, f1.QN), AND(K1_N, f1.Q)) with delay=0ns
+  n2 = OR(AND(J2, f2.QN), AND(K2_N, f2.Q)) with delay=0ns
+  f1 = DFFSR(n1, CLK1, PRE1_N, CLR1_N) with setup=35ns, hold=5ns
+  f2 = DFFSR(n2, CLK2, PRE2_N, CLR2_N) with setup=35ns, hold=5ns
+  Q1 = f1.Q
+  Q1_N = f1.QN
+  Q2 = f2.Q
+  Q2_N = f2.QN
+end
+
+# Dual J-K flip-flop, falling edge, preset and clear.
+chip SN74LS112
+  in  J1, K1, CLK1, PRE1_N, CLR1_N, J2, K2, CLK2, PRE2_N, CLR2_N
+  out Q1, Q1_N, Q2, Q2_N
+  delay rise 15ns fall 15ns
+  c1 = NOT(CLK1) with delay=0ns
+  c2 = NOT(CLK2) with delay=0ns
+  k1 = NOT(K1) with delay=0ns
+  k2 = NOT(K2) with delay=0ns
+  n1 = OR(AND(J1, f1.QN), AND(k1, f1.Q)) with delay=0ns
+  n2 = OR(AND(J2, f2.QN), AND(k2, f2.Q)) with delay=0ns
+  f1 = DFFSR(n1, c1, PRE1_N, CLR1_N) with setup=20ns, hold=0ns
+  f2 = DFFSR(n2, c2, PRE2_N, CLR2_N) with setup=20ns, hold=0ns
+  Q1 = f1.Q
+  Q1_N = f1.QN
+  Q2 = f2.Q
+  Q2_N = f2.QN
+end
+
+# Hex D flip-flop with clear.
+chip SN74LS174
+  in  D:6, CLK, CLR_N
+  out Q:6
+  delay rise 20ns fall 21ns
+  f = DFFSR(D, CLK, 1, CLR_N) with setup=20ns, hold=5ns
+  Q = f.Q
+end
+
+# Octal D flip-flop with enable (G_N low: load on the rising edge).
+chip SN74LS377
+  in  D:8, CLK, G_N
+  out Q:8
+  delay rise 17ns fall 18ns
+  q = f.Q
+  n = MUX(G_N, D, q) with delay=0ns
+  f = DFF(n, CLK) with setup=20ns, hold=5ns
+  Q = q
+end
+
+# 8-bit serial-in, parallel-out shift register (data in A AND B; Q[0] is
+# QA, the first stage), asynchronous clear.
+chip SN74LS164
+  in  A, B, CLK, CLR_N
+  out Q:8
+  delay rise 17ns fall 21ns
+  q = f.Q
+  d = AND(A, B) with delay=0ns
+  f = DFFSR({q[6:0], d}, CLK, 1, CLR_N) with setup=15ns, hold=5ns
+  Q = q
+end
+
+# 8-bit parallel-load shift register: SH_LD_N low loads D (A = D[0])
+# asynchronously; else the rising edge of CLK (with CLK_INH low) shifts
+# SER into QA towards QH.
+chip SN74LS165
+  in  D:8, SER, CLK, CLK_INH, SH_LD_N
+  out QH, QH_N
+  delay rise 14ns fall 16ns
+  q = BUF({b7.Q, b6.Q, b5.Q, b4.Q, b3.Q, b2.Q, b1.Q, b0.Q}) with delay=0ns
+  l = NOT(SH_LD_N) with delay=0ns
+  lv = {l, l, l, l, l, l, l, l}
+  nd = NOT(D) with delay=0ns
+  pre = NAND(lv, D) with delay=0ns
+  clr = NAND(lv, nd) with delay=0ns
+  ck = OR(CLK, CLK_INH) with delay=0ns
+  b0 = DFFSR(SER, ck, pre[0], clr[0]) with setup=20ns, hold=0ns
+  b1 = DFFSR(q[0], ck, pre[1], clr[1]) with setup=20ns, hold=0ns
+  b2 = DFFSR(q[1], ck, pre[2], clr[2]) with setup=20ns, hold=0ns
+  b3 = DFFSR(q[2], ck, pre[3], clr[3]) with setup=20ns, hold=0ns
+  b4 = DFFSR(q[3], ck, pre[4], clr[4]) with setup=20ns, hold=0ns
+  b5 = DFFSR(q[4], ck, pre[5], clr[5]) with setup=20ns, hold=0ns
+  b6 = DFFSR(q[5], ck, pre[6], clr[6]) with setup=20ns, hold=0ns
+  b7 = DFFSR(q[6], ck, pre[7], clr[7]) with setup=20ns, hold=0ns
+  QH = q[7]
+  QH_N = b7.QN
+end
+
+# 4-bit bidirectional universal shift register. S1 S0: 00 hold, 01 shift
+# right (SR into QA = Q[0], towards QD), 10 shift left (SL into QD,
+# towards QA), 11 load D; on the rising edge. Asynchronous clear.
+chip SN74LS194
+  in  D:4, SR, SL, S0, S1, CLK, CLR_N
+  out Q:4
+  delay rise 14ns fall 17ns
+  q = f.Q
+  right = {q[2:0], SR}
+  left = {SL, q[3:1]}
+  lo = MUX(S0, q, right) with delay=0ns
+  hi = MUX(S0, left, D) with delay=0ns
+  n = MUX(S1, lo, hi) with delay=0ns
+  f = DFFSR(n, CLK, 1, CLR_N) with setup=20ns, hold=0ns
+  Q = q
+end
+
+# 8-bit shift register with output latches: SER shifts in on the rising
+# edge of SRCK (QA = Q[0] first), RCK copies the shift register into the
+# three-state outputs Q (enabled by G_N low); QH2 is QH' (serial out).
+# (Typical delays not in the TI data sheet: 20 ns assumed.)
+chip SN74LS595
+  in  SER, SRCK, SRCLR_N, RCK, G_N
+  out Q:8, QH2
+  delay rise 20ns fall 20ns
+  s = sh.Q
+  sh = DFFSR({s[6:0], SER}, SRCK, 1, SRCLR_N) with setup=20ns, hold=0ns
+  r = DFF(s, RCK) with setup=20ns, hold=0ns
+  oe = NOT(G_N) with delay=0ns
+  Q = TRISTATE(r.Q, oe)
+  QH2 = s[7]
+end
+
+# Decade counter: a divide-by-2 (QA, clock CKA) and a divide-by-5 (QB, QC,
+# QD, clock CKB), counting on falling edges; for BCD wire QA to CKB.
+# R0_1 and R0_2 high clear, R9_1 and R9_2 high set 9 (first). The
+# divide-by-5 is simulated as synchronous to CKB (in the chip QC ripples
+# from QB).
+chip SN74LS90
+  in  CKA, CKB, R0_1, R0_2, R9_1, R9_2
+  out QA, QB, QC, QD
+  delay rise 10ns fall 12ns
+  ka = NOT(CKA) with delay=0ns
+  kb = NOT(CKB) with delay=0ns
+  r9 = AND(R9_1, R9_2) with delay=0ns
+  r0 = AND(R0_1, R0_2, NOT(r9)) with delay=0ns
+  s9_n = NOT(r9) with delay=0ns
+  r0_n = NOT(r0) with delay=0ns
+  rb_n = NOR(r0, r9) with delay=0ns
+  a = DFFSR(a.QN, ka, s9_n, r0_n)
+  nb = NOR(b.Q, d.Q) with delay=0ns
+  nc = XOR(c.Q, b.Q) with delay=0ns
+  nd = AND(b.Q, c.Q) with delay=0ns
+  b = DFFSR(nb, kb, 1, rb_n)
+  c = DFFSR(nc, kb, 1, rb_n)
+  d = DFFSR(nd, kb, s9_n, r0_n)
+  QA = a.Q
+  QB = b.Q
+  QC = c.Q
+  QD = d.Q
+end
+
+# 4-bit binary counter: a divide-by-2 (QA, clock CKA) and a divide-by-8
+# (QB, QC, QD, clock CKB), counting on falling edges; R0_1 and R0_2 high
+# clear. The divide-by-8 is simulated as synchronous to CKB.
+chip SN74LS93
+  in  CKA, CKB, R0_1, R0_2
+  out QA, QB, QC, QD
+  delay rise 10ns fall 12ns
+  ka = NOT(CKA) with delay=0ns
+  kb = NOT(CKB) with delay=0ns
+  r_n = NAND(R0_1, R0_2) with delay=0ns
+  a = DFFSR(a.QN, ka, 1, r_n)
+  q = h.Q
+  t2 = AND(q[0], q[1]) with delay=0ns
+  i1 = XOR(q[1], q[0]) with delay=0ns
+  i2 = XOR(q[2], t2) with delay=0ns
+  h = DFFSR({i2, i1, h.QN[0]}, kb, 1, r_n)
+  QA = a.Q
+  QB = q[0]
+  QC = q[1]
+  QD = q[2]
+end
+
+# Synchronous 4-bit binary counter with synchronous clear: as the 74LS161,
+# but CLR_N low clears on the next rising edge.
+chip SN74LS163
+  in  D:4, CLK, CLR_N, LOAD_N, ENP, ENT
+  out Q:4, RCO
+  delay rise 13ns fall 15ns
+  q = f.Q
+  en = AND(ENP, ENT) with delay=0ns
+  c1 = AND(en, q[0]) with delay=0ns
+  c2 = AND(c1, q[1]) with delay=0ns
+  c3 = AND(c2, q[2]) with delay=0ns
+  i0 = XOR(q[0], en) with delay=0ns
+  i1 = XOR(q[1], c1) with delay=0ns
+  i2 = XOR(q[2], c2) with delay=0ns
+  i3 = XOR(q[3], c3) with delay=0ns
+  next = MUX(LOAD_N, D, {i3, i2, i1, i0}) with delay=0ns
+  cl = {CLR_N, CLR_N, CLR_N, CLR_N}
+  n = AND(next, cl) with delay=0ns
+  f = DFF(n, CLK) with setup=20ns, hold=3ns
+  Q = q
+  RCO = AND(ENT, q[0], q[1], q[2], q[3])
+end
+
+# Synchronous 4-bit up/down binary counter: counts on the rising edge of
+# CLK while CTEN_N is low, up when DU is low; LOAD_N low loads D
+# asynchronously. MAXMIN is high at 15 counting up, at 0 counting down;
+# RCO_N is low while MAXMIN is high, CTEN_N low and CLK low.
+chip SN74LS191
+  in  D:4, CLK, CTEN_N, DU, LOAD_N
+  out Q:4, MAXMIN, RCO_N
+  delay rise 16ns fall 24ns
+  q = BUF({b3.Q, b2.Q, b1.Q, b0.Q}) with delay=0ns
+  en = NOT(CTEN_N) with delay=0ns
+  dv = {DU, DU, DU, DU}
+  x = XOR(q, dv) with delay=0ns
+  t1 = AND(en, x[0]) with delay=0ns
+  t2 = AND(t1, x[1]) with delay=0ns
+  t3 = AND(t2, x[2]) with delay=0ns
+  n = XOR(q, {t3, t2, t1, en}) with delay=0ns
+  l = NOT(LOAD_N) with delay=0ns
+  lv = {l, l, l, l}
+  nd = NOT(D) with delay=0ns
+  pre = NAND(lv, D) with delay=0ns
+  clr = NAND(lv, nd) with delay=0ns
+  b0 = DFFSR(n[0], CLK, pre[0], clr[0]) with setup=20ns, hold=0ns
+  b1 = DFFSR(n[1], CLK, pre[1], clr[1]) with setup=20ns, hold=0ns
+  b2 = DFFSR(n[2], CLK, pre[2], clr[2]) with setup=20ns, hold=0ns
+  b3 = DFFSR(n[3], CLK, pre[3], clr[3]) with setup=20ns, hold=0ns
+  Q = q
+  top = AND(x[0], x[1], x[2], x[3]) with delay=0ns
+  MAXMIN = top
+  RCO_N = NAND(top, en, NOT(CLK))
+end
+
+# Synchronous 4-bit up/down binary counter with two clocks: counts up on
+# the rising edge of UP while DOWN is high, down on the rising edge of
+# DOWN while UP is high. LOAD_N low loads D and CLR high clears, both
+# asynchronously. CO_N is low while UP is low at 15, BO_N while DOWN is
+# low at 0.
+chip SN74LS193
+  in  D:4, UP, DOWN, LOAD_N, CLR
+  out Q:4, CO_N, BO_N
+  delay rise 27ns fall 30ns
+  q = BUF({b3.Q, b2.Q, b1.Q, b0.Q}) with delay=0ns
+  ck = AND(UP, DOWN) with delay=0ns
+  # The direction is the clock that went low, held while both are high.
+  nck = NOT(ck) with delay=0ns
+  nup = NOT(UP) with delay=0ns
+  up = LATCH(nup, nck) with delay=0ns
+  dn = NOT(up) with delay=0ns
+  dv = {dn, dn, dn, dn}
+  x = XOR(q, dv) with delay=0ns
+  t2 = AND(x[0], x[1]) with delay=0ns
+  t3 = AND(t2, x[2]) with delay=0ns
+  n = XOR(q, {t3, t2, x[0], 1:1}) with delay=0ns
+  l = AND(NOT(LOAD_N), NOT(CLR)) with delay=0ns
+  lv = {l, l, l, l}
+  cv = {CLR, CLR, CLR, CLR}
+  nd = NOT(D) with delay=0ns
+  pre = NAND(lv, D) with delay=0ns
+  clr = NOR(cv, AND(lv, nd)) with delay=0ns
+  b0 = DFFSR(n[0], ck, pre[0], clr[0]) with setup=20ns, hold=5ns
+  b1 = DFFSR(n[1], ck, pre[1], clr[1]) with setup=20ns, hold=5ns
+  b2 = DFFSR(n[2], ck, pre[2], clr[2]) with setup=20ns, hold=5ns
+  b3 = DFFSR(n[3], ck, pre[3], clr[3]) with setup=20ns, hold=5ns
+  Q = q
+  CO_N = NAND(NOT(UP), q[0], q[1], q[2], q[3])
+  BO_N = NAND(NOT(DOWN), NOT(q[0]), NOT(q[1]), NOT(q[2]), NOT(q[3]))
+end
+
+# Dual 4-bit binary counter, falling edge of A, CLR high clears; simulated
+# as synchronous to A (in the chip the stages ripple, QD 40 ns after A).
+chip SN74LS393
+  in  A1, CLR1, A2, CLR2
+  out Q1:4, Q2:4
+  delay rise 12ns fall 13ns
+  k1 = NOT(A1) with delay=0ns
+  k2 = NOT(A2) with delay=0ns
+  r1 = NOT(CLR1) with delay=0ns
+  r2 = NOT(CLR2) with delay=0ns
+  q1 = f1.Q
+  q2 = f2.Q
+  a2 = AND(q1[0], q1[1]) with delay=0ns
+  a3 = AND(a2, q1[2]) with delay=0ns
+  n1 = XOR(q1, {a3, a2, q1[0], 1:1}) with delay=0ns
+  b2 = AND(q2[0], q2[1]) with delay=0ns
+  b3 = AND(b2, q2[2]) with delay=0ns
+  n2 = XOR(q2, {b3, b2, q2[0], 1:1}) with delay=0ns
+  f1 = DFFSR(n1, k1, 1, r1) with width=4
+  f2 = DFFSR(n2, k2, 1, r2) with width=4
+  Q1 = q1
+  Q2 = q2
+end
+
+# 8-to-1 data selector: Y = D[CBA] while G_N is low (else 0); W = not Y.
+chip SN74LS151
+  in  D:8, A, B, C, G_N
+  out Y, W
+  delay rise 13ns fall 13ns
+  s0 = MUX(A, {D[6], D[4], D[2], D[0]}, {D[7], D[5], D[3], D[1]}) with delay=0ns
+  s1 = MUX(B, {s0[2], s0[0]}, {s0[3], s0[1]}) with delay=0ns
+  s2 = MUX(C, s1[0], s1[1]) with delay=0ns
+  y = AND(s2, NOT(G_N)) with delay=0ns
+  Y = BUF(y)
+  W = NOT(y)
+end
+
+# Dual 4-to-1 data selector: Y1 = C1[BA] while G1_N is low (else 0).
+chip SN74LS153
+  in  C1:4, C2:4, A, B, G1_N, G2_N
+  out Y1, Y2
+  delay rise 14ns fall 14ns
+  a1 = MUX(A, {C1[2], C1[0]}, {C1[3], C1[1]}) with delay=0ns
+  a2 = MUX(A, {C2[2], C2[0]}, {C2[3], C2[1]}) with delay=0ns
+  m1 = MUX(B, a1[0], a1[1]) with delay=0ns
+  m2 = MUX(B, a2[0], a2[1]) with delay=0ns
+  Y1 = AND(m1, NOT(G1_N))
+  Y2 = AND(m2, NOT(G2_N))
+end
+
+# Quadruple 2-to-1 data selector, three-state outputs (B when S is high).
+chip SN74LS257
+  in  A:4, B:4, S, G_N
+  out Y:4
+  delay rise 9ns fall 9ns
+  m = MUX(S, A, B) with delay=0ns
+  oe = NOT(G_N) with delay=0ns
+  Y = TRISTATE(m, oe)
+end
+
+# BCD-to-decimal decoder: output Y_N[n] low for input n (DCBA); all high
+# for 10 to 15.
+chip SN74LS42
+  in  A, B, C, D
+  out Y_N:10
+  delay rise 17ns fall 17ns
+  na = NOT(A) with delay=0ns
+  nb = NOT(B) with delay=0ns
+  nc = NOT(C) with delay=0ns
+  nd = NOT(D) with delay=0ns
+  y0 = NAND(nd, nc, nb, na) with delay=0ns
+  y1 = NAND(nd, nc, nb, A) with delay=0ns
+  y2 = NAND(nd, nc, B, na) with delay=0ns
+  y3 = NAND(nd, nc, B, A) with delay=0ns
+  y4 = NAND(nd, C, nb, na) with delay=0ns
+  y5 = NAND(nd, C, nb, A) with delay=0ns
+  y6 = NAND(nd, C, B, na) with delay=0ns
+  y7 = NAND(nd, C, B, A) with delay=0ns
+  y8 = NAND(D, nc, nb, na) with delay=0ns
+  y9 = NAND(D, nc, nb, A) with delay=0ns
+  Y_N = BUF({y9, y8, y7, y6, y5, y4, y3, y2, y1, y0})
+end
+
+# Dual 2-to-4 decoder: Y1_N[n] low for input n (B1 A1) while G1_N is low.
+chip SN74LS139
+  in  A1, B1, G1_N, A2, B2, G2_N
+  out Y1_N:4, Y2_N:4
+  delay rise 18ns fall 25ns
+  e1 = NOT(G1_N) with delay=0ns
+  e2 = NOT(G2_N) with delay=0ns
+  na1 = NOT(A1) with delay=0ns
+  nb1 = NOT(B1) with delay=0ns
+  na2 = NOT(A2) with delay=0ns
+  nb2 = NOT(B2) with delay=0ns
+  u0 = NAND(e1, nb1, na1) with delay=0ns
+  u1 = NAND(e1, nb1, A1) with delay=0ns
+  u2 = NAND(e1, B1, na1) with delay=0ns
+  u3 = NAND(e1, B1, A1) with delay=0ns
+  v0 = NAND(e2, nb2, na2) with delay=0ns
+  v1 = NAND(e2, nb2, A2) with delay=0ns
+  v2 = NAND(e2, B2, na2) with delay=0ns
+  v3 = NAND(e2, B2, A2) with delay=0ns
+  Y1_N = BUF({u3, u2, u1, u0})
+  Y2_N = BUF({v3, v2, v1, v0})
+end
+
+# 8-to-3 priority encoder, active-low: A_N is the inverted number of the
+# highest input I_N held low (7 first); GS_N low when any is; EO_N low
+# when enabled (EI_N low) and none is.
+chip SN74LS148
+  in  I_N:8, EI_N
+  out A_N:3, GS_N, EO_N
+  delay rise 15ns fall 15ns
+  a = NOT(I_N) with delay=0ns
+  en = NOT(EI_N) with delay=0ns
+  na = I_N
+  any = OR(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]) with delay=0ns
+  b2 = OR(a[4], a[5], a[6], a[7]) with delay=0ns
+  b1 = OR(a[7], a[6], AND(a[3], na[4], na[5]), AND(a[2], na[4], na[5])) with delay=0ns
+  b0 = OR(a[7], AND(a[5], na[6]), AND(a[3], na[4], na[6]), AND(a[1], na[2], na[4], na[6])) with delay=0ns
+  A_N = NAND({en, en, en}, {b2, b1, b0})
+  GS_N = NAND(en, any)
+  EO_N = NAND(en, NOT(any))
+end
+
+# 4-bit magnitude comparator with cascading inputs (for the lowest stage:
+# AEQB_IN high, the others low).
+chip SN74LS85
+  in  A:4, B:4, ALTB_IN, AEQB_IN, AGTB_IN
+  out ALTB, AEQB, AGTB
+  delay rise 24ns fall 24ns
+  e = XNOR(A, B) with delay=0ns
+  nb = NOT(B) with delay=0ns
+  na = NOT(A) with delay=0ns
+  gt = OR(AND(A[3], nb[3]), AND(e[3], A[2], nb[2]), AND(e[3], e[2], A[1], nb[1]), AND(e[3], e[2], e[1], A[0], nb[0])) with delay=0ns
+  lt = OR(AND(na[3], B[3]), AND(e[3], na[2], B[2]), AND(e[3], e[2], na[1], B[1]), AND(e[3], e[2], e[1], na[0], B[0])) with delay=0ns
+  eq = AND(e[0], e[1], e[2], e[3]) with delay=0ns
+  AGTB = OR(gt, AND(eq, NOT(AEQB_IN), NOT(ALTB_IN)))
+  ALTB = OR(lt, AND(eq, NOT(AEQB_IN), NOT(AGTB_IN)))
+  AEQB = AND(eq, AEQB_IN)
+end
+
+# 8-bit identity comparator: PEQ_N low when P equals Q and G_N is low.
+# (Typical delay not read from the data sheet: 15 ns assumed.)
+chip SN74LS688
+  in  P:8, Q:8, G_N
+  out PEQ_N
+  delay rise 15ns fall 15ns
+  e = XNOR(P, Q) with delay=0ns
+  PEQ_N = NAND(NOT(G_N), e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7])
+end
+
+# 4-bit ALU, active-high data: S selects one of 16 functions, M high for
+# logic, low for arithmetic; carry in CN and carry out CN4 are active low
+# (CN high: no carry). P_N and G_N are the group propagate and generate
+# (active low) for a look-ahead carry unit; AEQB (open collector) is high
+# when F is all ones.
+chip SN74LS181
+  in  A:4, B:4, S:4, M, CN
+  out F:4, CN4, P_N, G_N, AEQB
+  delay rise 24ns fall 24ns
+  nb = NOT(B) with delay=0ns
+  s0 = {S[0], S[0], S[0], S[0]}
+  s1 = {S[1], S[1], S[1], S[1]}
+  s2 = {S[2], S[2], S[2], S[2]}
+  s3 = {S[3], S[3], S[3], S[3]}
+  x = NOR(A, AND(B, s0), AND(nb, s1)) with delay=0ns
+  y = NOR(AND(A, nb, s2), AND(A, B, s3)) with delay=0ns
+  p = NOT(x) with delay=0ns
+  g = NOT(y) with delay=0ns
+  c0 = NOT(CN) with delay=0ns
+  c1 = OR(g[0], AND(p[0], c0)) with delay=0ns
+  c2 = OR(g[1], AND(p[1], c1)) with delay=0ns
+  c3 = OR(g[2], AND(p[2], c2)) with delay=0ns
+  c4 = OR(g[3], AND(p[3], c3)) with delay=0ns
+  mv = {M, M, M, M}
+  t = OR(mv, {c3, c2, c1, c0}) with delay=0ns
+  f = XOR(x, y, t) with delay=0ns
+  F = BUF(f)
+  CN4 = NOT(c4)
+  P_N = NAND(p[0], p[1], p[2], p[3])
+  G_N = NOR(g[3], AND(p[3], g[2]), AND(p[3], p[2], g[1]), AND(p[3], p[2], p[1], g[0]))
+  eq = AND(f[0], f[1], f[2], f[3]) with delay=0ns
+  AEQB = OC(eq)
+end
+
+# 4-by-4 register file: D is written into word WB WA while GW_N is low
+# (transparent latches); word RB RA is read on Q (three-state) while GR_N
+# is low.
+chip SN74LS670
+  in  D:4, WA, WB, GW_N, RA, RB, GR_N
+  out Q:4
+  delay rise 24ns fall 24ns
+  w = NOT(GW_N) with delay=0ns
+  nwa = NOT(WA) with delay=0ns
+  nwb = NOT(WB) with delay=0ns
+  e0 = AND(w, nwb, nwa) with delay=0ns
+  e1 = AND(w, nwb, WA) with delay=0ns
+  e2 = AND(w, WB, nwa) with delay=0ns
+  e3 = AND(w, WB, WA) with delay=0ns
+  m0 = LATCH(D, e0) with delay=0ns
+  m1 = LATCH(D, e1) with delay=0ns
+  m2 = LATCH(D, e2) with delay=0ns
+  m3 = LATCH(D, e3) with delay=0ns
+  lo = MUX(RA, m0, m1) with delay=0ns
+  hi = MUX(RA, m2, m3) with delay=0ns
+  r = MUX(RB, lo, hi) with delay=0ns
+  oe = NOT(GR_N) with delay=0ns
+  Q = TRISTATE(r, oe)
+end
+
+# Octal inverting buffer, three-state outputs (two groups of four).
+chip SN74LS240
+  in  A1:4, G1_N, A2:4, G2_N
+  out Y1:4, Y2:4
+  delay rise 9ns fall 12ns
+  e1 = NOT(G1_N) with delay=0ns
+  e2 = NOT(G2_N) with delay=0ns
+  n1 = NOT(A1) with delay=0ns
+  n2 = NOT(A2) with delay=0ns
+  Y1 = TRISTATE(n1, e1)
+  Y2 = TRISTATE(n2, e2)
+end
+
+# Octal buffer, three-state outputs, enabled while G1_N and G2_N are low;
+# inputs on one side of the package, outputs on the other.
+chip SN74LS541
+  in  A:8, G1_N, G2_N
+  out Y:8
+  delay rise 9ns fall 10ns
+  oe = NOR(G1_N, G2_N) with delay=0ns
+  Y = TRISTATE(A, oe)
+end
+
+# 9-bit odd/even parity generator: ODD high when an odd number of D is
+# high (D[0] is input A ... D[8] is I).
+chip SN74LS280
+  in  D:9
+  out EVEN, ODD
+  delay rise 33ns fall 33ns
+  p = XOR(D[0], D[1], D[2], D[3], D[4], D[5], D[6], D[7], D[8]) with delay=0ns
+  ODD = BUF(p)
+  EVEN = NOT(p)
+end
