@@ -19,6 +19,7 @@ drl-format = { path = "crates/drl-format" }
 drl-import = { path = "crates/drl-import" }
 drl-check = { path = "crates/drl-check" }
 drl-engine-switch = { path = "crates/drl-engine-switch" }
+drl-hw = { path = "crates/drl-hw" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

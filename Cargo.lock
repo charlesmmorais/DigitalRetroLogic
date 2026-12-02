@@ -868,6 +868,7 @@ dependencies = [
  "drl-engine-compiled",
  "drl-engine-event",
  "drl-format",
+ "drl-hw",
  "drl-import",
  "drl-machines",
 ]
@@ -912,6 +913,15 @@ version = "0.1.0"
 dependencies = [
  "drl-core",
  "drl-parts",
+]
+
+[[package]]
+name = "drl-hw"
+version = "0.1.0"
+dependencies = [
+ "drl-core",
+ "drl-engine-compiled",
+ "drl-format",
 ]
 
 [[package]]

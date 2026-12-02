@@ -46,6 +46,15 @@ USAGE:
                                               type at its keyboard (end of input
                                               quits). transistors=DIR runs the
                                               Visual 6502 netlist in DIR (slow)
+  drl hw <file> CHIP [family=LS|HC|HCT] [as=PART:FAMILY]... [prices=FILE.csv]
+         [kicad=FILE.net] [bom=FILE.csv] [-p PROJECT]
+                                              build the chip with real 74-series ICs:
+                                              loose gates packed into packages, a
+                                              100 nF capacitor per IC, a header with
+                                              its pins; print the parts, the bill of
+                                              materials and the electrical checks;
+                                              write a KiCad netlist. The 74LS chips of
+                                              library/ttl74.drl are always available
   drl logisim <file.circ> [CIRCUIT]           a Logisim-evolution circuit (and the
                                               subcircuits it uses) as .drl text
   drl cpm <file.com> [MAX_INSTRUCTIONS]       run a CP/M .COM program on the 8080
@@ -330,7 +339,117 @@ fn run(args: &Args) -> Result<(), String> {
                 drl_machines::sha256::hex(&bytes)
             );
         }
+        ["hw", file, chip, rest @ ..] => hw(args, file, chip, rest)?,
         _ => return Err(format!("unknown command\n\n{HELP}")),
+    }
+    Ok(())
+}
+
+fn hw(args: &Args, file: &str, chip: &str, rest: &[&str]) -> Result<(), String> {
+    use drl_hw::{Family, bom, kicad};
+    let family = |s: &str| Family::parse(s).ok_or_else(|| format!("'{s}' is not LS, HC or HCT"));
+    let mut opts = drl_hw::Options::default();
+    let (mut prices, mut net_out, mut bom_out) = (None, None, None);
+    for r in rest {
+        match r.split_once('=') {
+            Some(("family", f)) => opts.family = family(f)?,
+            Some(("as", pf)) => {
+                let (p, f) = pf.split_once(':').ok_or_else(|| format!("as={pf}: give PART:FAMILY"))?;
+                let catalog = drl_hw::Catalog::builtin()?;
+                let part = catalog
+                    .by_number(p)
+                    .ok_or_else(|| format!("no part {p} in the catalog"))?;
+                opts.per_part.insert(part.number.clone(), family(f)?);
+            }
+            Some(("prices", f)) => prices = Some(f.to_string()),
+            Some(("kicad", f)) => net_out = Some(f.to_string()),
+            Some(("bom", f)) => bom_out = Some(f.to_string()),
+            _ => return Err(format!("unknown option '{r}'")),
+        }
+    }
+    let base = open_project(args)?.map(|p| p.library).unwrap_or_default();
+    let base = drl_hw::with_ttl(&base)?;
+    let (text, dialect) = read_source(file)?;
+    let chips = compile(&text, &base, dialect).map_err(|e| {
+        e.iter().map(|e| format!("{file}:{e}")).collect::<Vec<_>>().join(
+            "
+",
+        )
+    })?;
+    let mut lib = base;
+    for c in chips {
+        lib.insert(c);
+    }
+    let b = drl_hw::build(&lib, chip, &opts)?;
+    let prices = match prices {
+        Some(f) => bom::parse_prices(&std::fs::read_to_string(&f).map_err(|e| format!("cannot read {f}: {e}"))?),
+        None => Default::default(),
+    };
+    let lines = bom::bom(&b.board, &prices);
+    let ics: usize = b
+        .board
+        .comps
+        .iter()
+        .filter(|c| matches!(c.kind, drl_hw::pack::CompKind::Ic { .. }))
+        .count();
+    println!(
+        "{}: {} ICs, {} components, {} wires",
+        chip.to_ascii_uppercase(),
+        ics,
+        b.board.comps.len(),
+        b.board.flat.wires()
+    );
+    if !b.board.packed.is_empty() {
+        let p: Vec<String> = b.board.packed.iter().map(|(k, n)| format!("{n} {k}")).collect();
+        println!("packed: {}", p.join(", "));
+    }
+    println!();
+    for l in &lines {
+        let price = l.price.as_ref().map_or_else(String::new, |p| {
+            format!("  ${:.2} = ${:.2} ({})", p.unit, p.unit * l.quantity as f64, p.supplier)
+        });
+        println!(
+            "{:>3} x {:<12} {:<40} {}{}",
+            l.quantity,
+            l.value,
+            l.description,
+            l.references.join(" "),
+            price
+        );
+    }
+    let (sum, missing) = bom::total(&lines);
+    if !prices.is_empty() {
+        println!(
+            "
+total ${sum:.2}{}",
+            if missing > 0 {
+                format!(" ({missing} lines without a price)")
+            } else {
+                String::new()
+            }
+        );
+    }
+    for (k, n) in &b.board.unsupported {
+        println!("not built: {n} {k} (no 74-series part; put a memory or ROM chip on the board by hand)");
+    }
+    if b.findings.is_empty() {
+        println!(
+            "
+electrical checks: no problems"
+        );
+    } else {
+        println!();
+        for f in &b.findings {
+            println!("{:?}: {}: {}", f.severity, f.net, f.message);
+        }
+    }
+    if let Some(f) = net_out {
+        std::fs::write(&f, kicad::netlist(&b.board, file)).map_err(|e| format!("cannot write {f}: {e}"))?;
+        eprintln!("wrote {f}");
+    }
+    if let Some(f) = bom_out {
+        std::fs::write(&f, bom::to_csv(&lines)).map_err(|e| format!("cannot write {f}: {e}"))?;
+        eprintln!("wrote {f}");
     }
     Ok(())
 }

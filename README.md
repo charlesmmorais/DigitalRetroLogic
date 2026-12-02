@@ -318,6 +318,34 @@ drl logisim examples/logisim/half_adder.circ          # the .drl text
 drl table examples/logisim/half_adder.circ MAIN
 ```
 
+## Building with real chips
+
+`drl hw` turns a design into a board of real 74-series ICs. The 74LS chips
+of `library/ttl74.drl` that a design places (`SN74LS161`, `SN74LS245`...)
+stay whole; loose gates, flip-flops, multiplexers, latches and buffers are
+packed into the packages of `library/ic74.txt` (DIP pinouts, which gates
+share a clock or select pin, which pins are tied). Flip-flops on one
+clock fill 74x273s, a remainder of one or two goes into 74x74s; unused
+gate inputs are grounded. The board gets a 100 nF capacitor per IC, a
+resistor per pull-up, an oscillator per clock and a header (J1) with the
+design's pins, supply and ground.
+
+```bash
+drl hw examples/drl/basics.drl COUNTER8 family=HCT kicad=counter.net bom=counter.csv
+drl hw my.drl CPU family=LS as=74xx245:HCT prices=library/prices.example.csv
+```
+
+It prints the bill of materials (priced from a CSV table you keep:
+`part,supplier,unit_price_usd,url`; `library/prices.example.csv` lists
+the catalog's parts with empty prices) and electrical checks per family
+(74LS, 74HC, 74HCT at 5 V): undriven wires (a TTL input floats high, a
+CMOS input must not float), totem-pole outputs on one wire, open
+collectors without a pull-up, fan-out against output current, and levels
+that do not meet (an LS output's 2.7 V high is not a 74HC input's
+3.15 V). `kicad=` writes a KiCad netlist (File > Import > Netlist in the
+PCB editor) with DIP footprints. RAMs and ROMs have no 74-series part and
+are listed as not built.
+
 ## Speed
 
 | Measure | Result |
@@ -345,6 +373,7 @@ drl table examples/logisim/half_adder.circ MAIN
 | `drl-machines` | S-100 bus, cards, Altair 8800 (88-DCDD floppy), IMSAI 8080 (FIF floppy), Apple I, PDP-8/E, transaction tier |
 | `drl-format` | `.drl` text format, projects, HEX/binary/media loaders |
 | `drl-import` | `.dbl`, Yosys JSON netlists, Logisim-evolution circuits |
+| `drl-hw` | Hardware builder: 74LS/HC/HCT ICs, packing, BOM, KiCad netlist, electrical checks |
 | `drl-cli` | `drl` command line |
 | `drl-mcp` | MCP server for AI models |
 | `drl-app` | egui app: the circuit editor; the Altair, IMSAI 8080, PDP-8/E and Apple I with their panels and terminals; the logic analyzer |

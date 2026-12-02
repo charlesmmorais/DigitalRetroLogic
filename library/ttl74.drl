@@ -200,3 +200,145 @@ chip SN74LS367
   hi = TRISTATE(A[5:4], e2)
   Y = {hi, lo}
 end
+
+# ---- More gates and buffers ----
+
+# Hex buffer with open-collector outputs.
+chip SN74LS07
+  in  A1, A2, A3, A4, A5, A6
+  out Y1, Y2, Y3, Y4, Y5, Y6
+  delay rise 6ns fall 20ns
+  Y1 = OC(A1)
+  Y2 = OC(A2)
+  Y3 = OC(A3)
+  Y4 = OC(A4)
+  Y5 = OC(A5)
+  Y6 = OC(A6)
+end
+
+# Triple 3-input AND.
+chip SN74LS11
+  in  A1, B1, C1, A2, B2, C2, A3, B3, C3
+  out Y1, Y2, Y3
+  delay rise 8ns fall 9ns
+  Y1 = AND(A1, B1, C1)
+  Y2 = AND(A2, B2, C2)
+  Y3 = AND(A3, B3, C3)
+end
+
+# Dual 4-input AND.
+chip SN74LS21
+  in  A1, B1, C1, D1, A2, B2, C2, D2
+  out Y1, Y2
+  delay rise 8ns fall 10ns
+  Y1 = AND(A1, B1, C1, D1)
+  Y2 = AND(A2, B2, C2, D2)
+end
+
+# Triple 3-input NOR.
+chip SN74LS27
+  in  A1, B1, C1, A2, B2, C2, A3, B3, C3
+  out Y1, Y2, Y3
+  delay rise 10ns fall 10ns
+  Y1 = NOR(A1, B1, C1)
+  Y2 = NOR(A2, B2, C2)
+  Y3 = NOR(A3, B3, C3)
+end
+
+# Quadruple bus buffer, three-state outputs, enable low per gate.
+chip SN74LS125
+  in  A1, G1_N, A2, G2_N, A3, G3_N, A4, G4_N
+  out Y1, Y2, Y3, Y4
+  delay rise 9ns fall 7ns
+  Y1 = TRISTATE(A1, NOT(G1_N))
+  Y2 = TRISTATE(A2, NOT(G2_N))
+  Y3 = TRISTATE(A3, NOT(G3_N))
+  Y4 = TRISTATE(A4, NOT(G4_N))
+end
+
+# Quadruple bus buffer, three-state outputs, enable high per gate.
+chip SN74LS126
+  in  A1, G1, A2, G2, A3, G3, A4, G4
+  out Y1, Y2, Y3, Y4
+  delay rise 9ns fall 8ns
+  Y1 = TRISTATE(A1, G1)
+  Y2 = TRISTATE(A2, G2)
+  Y3 = TRISTATE(A3, G3)
+  Y4 = TRISTATE(A4, G4)
+end
+
+# Octal bus transceiver. The A and B pins are both ways on the chip; here
+# each has an input (A_IN, B_IN) and an output (A_OUT, B_OUT), which the
+# package joins on one pin. DIR high: A to B; G_N low enables.
+chip SN74LS245
+  in  A_IN:8, B_IN:8, DIR, G_N
+  out A_OUT:8, B_OUT:8
+  delay rise 8ns fall 8ns
+  en = NOT(G_N) with delay=0ns
+  ab = AND(DIR, en) with delay=0ns
+  ba = AND(NOT(DIR), en) with delay=0ns
+  B_OUT = TRISTATE(A_IN, ab)
+  A_OUT = TRISTATE(B_IN, ba)
+end
+
+# ---- Registers, counters, arithmetic ----
+
+# Octal D flip-flop with clear (rising edge).
+chip SN74LS273
+  in  D:8, CLK, CLR_N
+  out Q:8
+  delay rise 17ns fall 18ns
+  f = DFFSR(D, CLK, 1, CLR_N) with setup=20ns, hold=5ns
+  Q = f.Q
+end
+
+# 4-bit D register with three-state outputs: loads D on a rising CLK when
+# G1_N and G2_N are low; outputs on when M_N and N_N are low; CLR (high)
+# clears.
+chip SN74LS173
+  in  D:4, CLK, G1_N, G2_N, M_N, N_N, CLR
+  out Q:4
+  delay rise 17ns fall 23ns
+  hold = OR(G1_N, G2_N) with delay=0ns
+  q = f.Q
+  next = MUX(hold, D, q) with delay=0ns
+  f = DFFSR(next, CLK, 1, NOT(CLR)) with setup=17ns, hold=3ns
+  oe = NOR(M_N, N_N) with delay=0ns
+  Q = TRISTATE(q, oe)
+end
+
+# Synchronous 4-bit binary counter: on a rising CLK loads D when LOAD_N
+# is low, else counts when ENP and ENT are high; CLR_N low clears at once.
+# RCO is high at 15 while ENT is high.
+chip SN74LS161
+  in  D:4, CLK, CLR_N, LOAD_N, ENP, ENT
+  out Q:4, RCO
+  delay rise 13ns fall 15ns
+  q = f.Q
+  en = AND(ENP, ENT) with delay=0ns
+  c1 = AND(en, q[0]) with delay=0ns
+  c2 = AND(c1, q[1]) with delay=0ns
+  c3 = AND(c2, q[2]) with delay=0ns
+  i0 = XOR(q[0], en) with delay=0ns
+  i1 = XOR(q[1], c1) with delay=0ns
+  i2 = XOR(q[2], c2) with delay=0ns
+  i3 = XOR(q[3], c3) with delay=0ns
+  next = MUX(LOAD_N, D, {i3, i2, i1, i0}) with delay=0ns
+  f = DFFSR(next, CLK, 1, CLR_N) with setup=20ns, hold=3ns
+  Q = q
+  RCO = AND(ENT, q[0], q[1], q[2], q[3])
+end
+
+# 4-bit binary full adder with fast carry: S = A + B + C0, carry out C4.
+chip SN74LS283
+  in  A:4, B:4, C0
+  out S:4, C4
+  delay rise 16ns fall 15ns
+  p = XOR(A, B) with delay=0ns
+  g = AND(A, B) with delay=0ns
+  c1 = OR(g[0], AND(p[0], C0)) with delay=0ns
+  c2 = OR(g[1], AND(p[1], c1)) with delay=0ns
+  c3 = OR(g[2], AND(p[2], c2)) with delay=0ns
+  S = XOR(p, {c3, c2, c1, C0})
+  C4 = OR(g[3], AND(p[3], c3))
+end

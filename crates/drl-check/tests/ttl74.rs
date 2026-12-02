@@ -190,3 +190,58 @@ fn ls74_clock_to_output_and_setup() {
     assert_eq!(s.violation_count(), 1, "{:?}", s.violations());
     assert_eq!(s.violations()[0].kind, "setup");
 }
+
+#[test]
+fn wider_gates_and_the_adder() {
+    let lib = library();
+    holds(&lib, "SN74LS11", "Y1 == A1 & B1 & C1; Y3 == A3 & B3 & C3");
+    holds(&lib, "SN74LS21", "Y1 == A1 & B1 & C1 & D1");
+    holds(&lib, "SN74LS27", "Y2 == 1 - (A2 | B2 | C2)");
+    holds(&lib, "SN74LS283", "S + 16*C4 == A + B + C0");
+}
+
+#[test]
+fn the_ls161_counts_loads_and_clears() {
+    use drl_engine_compiled::Sim;
+    let lib = library();
+    let nl = drl_check::build(&lib, lib.get("SN74LS161").expect("chip")).expect("build");
+    let mut s = Sim::new(nl, Options::default());
+    let pin = |s: &Sim, n: &str| s.input_index(n).expect(n);
+    let (d, clk, clr, load, enp, ent) = (
+        pin(&s, "D"),
+        pin(&s, "CLK"),
+        pin(&s, "CLR_N"),
+        pin(&s, "LOAD_N"),
+        pin(&s, "ENP"),
+        pin(&s, "ENT"),
+    );
+    let tick = |s: &mut Sim| {
+        s.set_input(clk, Logic::bit(false));
+        s.settle();
+        s.set_input(clk, Logic::bit(true));
+        s.settle();
+    };
+    let q = |s: &Sim| s.output(s.output_index("Q").expect("Q")).value(4);
+    let rco = |s: &Sim| s.output(s.output_index("RCO").expect("RCO")).value(1);
+    s.set_input(d, Logic::known(13, 4));
+    s.set_input(clr, Logic::bit(false));
+    s.set_input(load, Logic::bit(true));
+    s.set_input(enp, Logic::bit(true));
+    s.set_input(ent, Logic::bit(true));
+    s.set_input(clk, Logic::bit(false));
+    s.settle();
+    assert_eq!(q(&s), Some(0), "clear is asynchronous");
+    s.set_input(clr, Logic::bit(true));
+    for n in 1..=17u64 {
+        tick(&mut s);
+        assert_eq!(q(&s), Some(n % 16));
+        assert_eq!(rco(&s), Some(u64::from(n % 16 == 15)));
+    }
+    s.set_input(load, Logic::bit(false));
+    tick(&mut s);
+    assert_eq!(q(&s), Some(13), "synchronous load");
+    s.set_input(load, Logic::bit(true));
+    s.set_input(enp, Logic::bit(false));
+    tick(&mut s);
+    assert_eq!(q(&s), Some(13), "ENP low holds");
+}
