@@ -594,8 +594,15 @@ fn library_dialog(s: &mut Session, ctx: &Context) {
                     return;
                 };
                 ui.heading(display_name(&s.project.library, &sel));
-                let builtin = desc.chip_type != ChipType::Custom;
-                ui.label(if builtin { "Built-in" } else { "Chip of the project" });
+                let system = s.project.library.is_system(&sel);
+                let builtin = desc.chip_type != ChipType::Custom || system;
+                ui.label(if system {
+                    "74LS logic chip (library/ttl74.drl), in every project"
+                } else if builtin {
+                    "Built-in"
+                } else {
+                    "Chip of the project"
+                });
                 ui.label(format!(
                     "{} inputs, {} outputs",
                     desc.input_pins.len(),
@@ -604,7 +611,7 @@ fn library_dialog(s: &mut Session, ctx: &Context) {
                 if let Some(Key::Builtin { spec, .. }) = s.project.library.key(&sel) {
                     ui.label(RichText::new(spec.doc).weak());
                 }
-                if !builtin {
+                if desc.chip_type == ChipType::Custom {
                     let users = s.project.library.drl.users_of(&sel);
                     ui.label(format!("Used by {} chip(s)", users.len()));
                 }
@@ -902,7 +909,7 @@ fn subchip_menu(s: &mut Session, ui: &mut Ui, id: i32, target: &mut Option<Hit>)
             });
             options_field(s, ui, id, &sub.options, "value: 42, 0x2A or 0b101010");
         }
-        Some(Key::Custom(name)) if ui.button("Edit this chip").clicked() => {
+        Some(Key::Custom(name)) if !s.project.library.is_system(name) && ui.button("Edit this chip").clicked() => {
             if s.editor.dirty {
                 s.notify("Save or discard the current chip first");
             } else {

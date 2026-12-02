@@ -27,7 +27,7 @@ pub use catalog::Catalog;
 pub use pack::{Board, Family, Options};
 
 /// The 74LS logic chips (`library/ttl74.drl`).
-pub const TTL74: &str = include_str!("../../../library/ttl74.drl");
+pub use drl_format::project::TTL74;
 
 /// `lib` with the 74LS logic chips added (those it does not define).
 ///

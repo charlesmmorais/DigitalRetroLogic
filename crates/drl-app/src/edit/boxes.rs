@@ -8,7 +8,7 @@
 //! `JOIN:4,4` (two nibbles into a byte, high first), `BITS:8/2+3` (bits
 //! 2..4 of a byte), or a project chip's name.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use drl_core::Library;
 use drl_core::builtins::{Builtin, Kind, Options, Spec};
@@ -391,16 +391,28 @@ fn with_label(mut d: ChipDescription, shown: &str) -> ChipDescription {
 #[derive(Clone, Default)]
 pub struct ChipLibrary {
     chips: HashMap<String, ChipDescription>,
-    /// The project's chips, compiled (for pins and for simulation).
+    /// The project's chips and the system chips (the 74LS), compiled (for
+    /// pins and for simulation).
     pub drl: Library,
+    /// Upper-case names of the system chips in `drl`.
+    system: HashSet<String>,
+}
+
+fn system_names(p: &drl_format::Project) -> HashSet<String> {
+    p.library
+        .iter()
+        .filter(|c| p.is_system(&c.name))
+        .map(|c| c.name.to_ascii_uppercase())
+        .collect()
 }
 
 impl ChipLibrary {
     /// A library over a project's compiled chips.
-    pub fn new(drl: Library) -> ChipLibrary {
+    pub fn new(project: &drl_format::Project) -> ChipLibrary {
         let mut lib = ChipLibrary {
             chips: HashMap::new(),
-            drl,
+            drl: project.library.clone(),
+            system: system_names(project),
         };
         for (_, keys) in default_collections() {
             for k in keys {
@@ -414,9 +426,22 @@ impl ChipLibrary {
         lib
     }
 
-    /// True if `name` is a chip of the project.
+    /// True if `name` is a chip of the project or a system chip.
     pub fn is_custom(&self, name: &str) -> bool {
         self.drl.get(&name.to_ascii_uppercase()).is_some()
+    }
+
+    /// True if `name` is a system chip (a 74LS), which every project has
+    /// and none can change.
+    pub fn is_system(&self, name: &str) -> bool {
+        self.system.contains(&name.to_ascii_uppercase())
+    }
+
+    /// The system chips, by name.
+    pub fn system_names(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.system.iter().cloned().collect();
+        v.sort_by_key(|n| ttl_order(n));
+        v
     }
 
     /// Parses a key against this library.
@@ -455,7 +480,12 @@ impl ChipLibrary {
 
     /// The project's chips, by name.
     pub fn custom_names(&self) -> Vec<String> {
-        let mut v: Vec<String> = self.drl.iter().map(|c| c.name.clone()).collect();
+        let mut v: Vec<String> = self
+            .drl
+            .iter()
+            .map(|c| c.name.clone())
+            .filter(|n| !self.is_system(n))
+            .collect();
         v.sort();
         v
     }
@@ -481,15 +511,31 @@ impl ChipLibrary {
     }
 
     /// Forgets the boxes of project chips (after the project changed).
-    pub fn refresh(&mut self, drl: Library) {
+    pub fn refresh(&mut self, project: &drl_format::Project) {
         self.chips.retain(|_, d| d.chip_type != ChipType::Custom);
-        self.drl = drl;
+        self.drl = project.library.clone();
+        self.system = system_names(project);
         let names: Vec<String> = self.drl.iter().map(|c| c.name.clone()).collect();
         for n in names {
             self.ensure(&n);
         }
     }
 }
+
+/// Sorts `SN74LS00`, `SN74LS02`... `SN74LS688` by number.
+fn ttl_order(name: &str) -> (u32, String) {
+    let digits: String = name
+        .trim_start_matches(|c: char| !c.is_ascii_digit())
+        .trim_start_matches("74")
+        .trim_start_matches(|c: char| !c.is_ascii_digit())
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    (digits.parse().unwrap_or(u32::MAX), name.to_string())
+}
+
+/// The bottom bar's group of the system chips.
+pub const TTL_GROUP: &str = "74LS";
 
 /// The bottom bar's groups of a new project.
 pub fn default_collections() -> Vec<(&'static str, Vec<String>)> {

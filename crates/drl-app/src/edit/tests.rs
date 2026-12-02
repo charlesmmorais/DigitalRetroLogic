@@ -147,3 +147,39 @@ fn a_drawn_chip_saves_as_text_that_compiles() {
     assert!(p.library.is_custom("NIBBLE"));
     let _ = std::fs::remove_dir_all(base);
 }
+
+#[test]
+fn the_74ls_chips_are_in_every_project() {
+    let src = "
+chip CNT
+  in  CLK, CLR_N
+  out Q:4
+  c = SN74LS161(0, CLK, CLR_N, 1, 1, 1)
+  Q = c.Q
+end
+";
+    let (base, mut p) = temp_project("ttl", &[("cnt.drl", src)]);
+    let lib = &p.library;
+    assert!(lib.is_system("SN74LS00") && lib.is_system("sn74ls688"));
+    assert!(!lib.is_system("CNT"));
+    assert_eq!(lib.custom_names(), ["CNT"]);
+    let ttl = lib.system_names();
+    assert!(ttl.len() >= 57);
+    assert_eq!(ttl.first().map(String::as_str), Some("SN74LS00"));
+    let group = p
+        .description
+        .chip_collections
+        .iter()
+        .find(|c| c.name == super::boxes::TTL_GROUP)
+        .expect("74LS group");
+    assert_eq!(group.chips, ttl);
+    assert!(lib.get("SN74LS161").is_some(), "the box is ready to place");
+    // Its own chips are the project's; a 74LS cannot be deleted.
+    assert!(p.drl.own_chips().all(|c| c.name == "CNT"));
+    assert!(p.delete_chip("SN74LS00").is_err());
+    // A drawing that places a 74LS saves and opens again.
+    let chip = p.open_chip("CNT").expect("open");
+    p.save_chip(&chip).expect("save");
+    assert!(p.drl.errors().is_empty(), "{:?}", p.drl.errors());
+    let _ = std::fs::remove_dir_all(base);
+}

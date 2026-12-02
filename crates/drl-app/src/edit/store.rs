@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::boxes::{ChipLibrary, default_collections};
+use super::boxes::{ChipLibrary, TTL_GROUP, default_collections};
 use super::model::{ChipCollection, ChipDescription, ProjectDescription, StarredItem};
 use super::text::{from_def, to_drl};
 
@@ -107,7 +107,7 @@ impl Project {
                     .collect();
                 d
             });
-        let library = ChipLibrary::new(drl.library.clone());
+        let library = ChipLibrary::new(&drl);
         let mut p = Project {
             drl,
             library,
@@ -149,6 +149,35 @@ impl Project {
         for k in keys {
             self.library.ensure(&k);
         }
+        // The 74LS chips have a group of their own, kept up to date.
+        let ttl = self.library.system_names();
+        match self
+            .description
+            .chip_collections
+            .iter_mut()
+            .find(|c| c.name == TTL_GROUP)
+        {
+            Some(c) => c.chips = ttl,
+            None if !ttl.is_empty() => {
+                self.description.chip_collections.push(ChipCollection {
+                    name: TTL_GROUP.to_string(),
+                    chips: ttl,
+                    is_toggled_open: false,
+                });
+                if !self
+                    .description
+                    .starred_list
+                    .iter()
+                    .any(|s| s.is_collection && s.name == TTL_GROUP)
+                {
+                    self.description.starred_list.push(StarredItem {
+                        name: TTL_GROUP.to_string(),
+                        is_collection: true,
+                    });
+                }
+            }
+            None => {}
+        }
         // Project chips not in any group go to the group of the project.
         let mine = self.name().to_ascii_uppercase();
         let names = self.library.custom_names();
@@ -189,7 +218,7 @@ impl Project {
     pub fn reload(&mut self) -> io::Result<Vec<String>> {
         let drl = drl_format::Project::open(self.dir())?;
         let problems = drl.errors().iter().map(|(f, e)| format!("{f}:{e}")).collect();
-        self.library.refresh(drl.library.clone());
+        self.library.refresh(&drl);
         self.drl = drl;
         self.ensure_bar();
         Ok(problems)
@@ -214,7 +243,7 @@ impl Project {
         let name = chip.name.to_ascii_uppercase();
         let src = to_drl(chip, &self.library, &name);
         let file = self.drl.replace_chip(&name, &src)?;
-        self.library.refresh(self.drl.library.clone());
+        self.library.refresh(&self.drl);
         self.ensure_bar();
         let text = self.drl.chip_source(&name).unwrap_or(src);
         let layout = Layout {
@@ -267,7 +296,7 @@ impl Project {
     pub fn delete_chip(&mut self, name: &str) -> Result<(), String> {
         self.drl.delete_chip(name)?;
         let _ = fs::remove_file(self.layout_dir().join(layout_file(name)));
-        self.library.refresh(self.drl.library.clone());
+        self.library.refresh(&self.drl);
         for c in &mut self.description.chip_collections {
             c.chips.retain(|k| !k.eq_ignore_ascii_case(name));
         }

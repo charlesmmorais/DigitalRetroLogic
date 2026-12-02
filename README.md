@@ -185,7 +185,9 @@ tools of DBL's `dbl-mcp`. Setup: [docs/MCP.md](docs/MCP.md).
 
 Parts can have delays (`delay rise 9ns fall 10ns`, `with delay=13ns,
 setup=20ns, hold=5ns`); [`library/ttl74.drl`](library/ttl74.drl) has 74LS
-parts with their data sheet values. The event-driven engine runs them with
+parts with their data sheet values. Every project has them: a `.drl` source
+can place `SN74LS161(...)` without defining it, and the editor lists them in
+its 74LS group (they cannot be edited or deleted there). The event-driven engine runs them with
 inertial delays, checks setup and hold times at every clock edge, and keeps
 bus conflicts with their durations.
 

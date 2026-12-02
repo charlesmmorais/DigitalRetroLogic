@@ -1,11 +1,14 @@
 //! Projects: a folder with a `drl-project.json` marker and the circuit
 //! sources in `Circuits/` (`.drl`, or `.dbl` imported from DBL). The library
-//! is whatever those sources compile to, so the sources are the only truth.
+//! is whatever those sources compile to, so the sources are the only truth,
+//! on top of the system chips every project can place: the 74LS logic
+//! chips of `library/ttl74.drl`.
 
 use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use drl_core::Library;
 
@@ -18,6 +21,20 @@ pub const PROJECT_FILE: &str = "drl-project.json";
 pub const CIRCUITS: &str = "Circuits";
 /// Most circuit files a project loads.
 pub const MAX_FILES: usize = 4096;
+/// The 74LS logic chips (`SN74LS00`...), part of every project's library.
+pub const TTL74: &str = include_str!("../../../library/ttl74.drl");
+
+/// The system chips: [`TTL74`] compiled (once).
+pub fn system_library() -> &'static Library {
+    static LIB: OnceLock<Library> = OnceLock::new();
+    LIB.get_or_init(|| {
+        let mut lib = Library::new();
+        for c in crate::compile::compile(TTL74, &Library::new(), Dialect::Drl).unwrap_or_default() {
+            lib.insert(c);
+        }
+        lib
+    })
+}
 
 /// The folder holding projects: `DRL_PROJECTS_DIR`, else
 /// `Documents/DigitalRetroLogic/Projects` (Windows) or
@@ -116,7 +133,8 @@ pub struct SourceFile {
 pub struct Project {
     /// Its folder.
     pub dir: PathBuf,
-    /// Chips that compiled.
+    /// Chips that compiled, with the system chips ([`system_library`])
+    /// the sources do not define.
     pub library: Library,
     /// Circuit files, by name.
     pub files: Vec<SourceFile>,
@@ -191,8 +209,8 @@ impl Project {
                 text: &f.text,
             })
             .collect();
-        let results = compile_units(&units, &Library::new());
-        self.library = Library::new();
+        let results = compile_units(&units, system_library());
+        self.library = system_library().clone();
         self.dialect_of.clear();
         for (f, r) in self.files.iter_mut().zip(results) {
             f.spans = r.spans;
@@ -202,6 +220,16 @@ impl Project {
                 self.library.insert(c);
             }
         }
+    }
+
+    /// True if `chip` is a system chip (not one of the sources).
+    pub fn is_system(&self, chip: &str) -> bool {
+        self.find(chip).is_none() && system_library().get(chip).is_some()
+    }
+
+    /// The chips of the sources (the library without the system chips).
+    pub fn own_chips(&self) -> impl Iterator<Item = &drl_core::ChipDef> {
+        self.library.iter().filter(|c| !self.is_system(&c.name))
     }
 
     /// Every error, with its file.
@@ -280,7 +308,7 @@ impl Project {
                 text: &f.text,
             })
             .collect();
-        let results = compile_units(&units, &Library::new());
+        let results = compile_units(&units, system_library());
         let Some(mine) = results.last() else {
             return Err("nothing to save".into());
         };
@@ -389,7 +417,7 @@ impl Project {
                 text: &f.text,
             })
             .collect();
-        let results = compile_units(&units, &Library::new());
+        let results = compile_units(&units, system_library());
         if let Some(r) = results.get(fi)
             && !r.errors.is_empty()
         {
