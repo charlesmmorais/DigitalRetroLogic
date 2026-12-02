@@ -94,9 +94,12 @@ pub struct Finding {
 /// The direction of each logic pin of a part: (inputs, outputs).
 pub type PinDirections = BTreeMap<String, (HashSet<String>, HashSet<String>)>;
 
+/// An output on a wire: where, its kind, its family, its own IOL/IOH.
+type Driver = (String, Outputs, Option<Family>, Option<(f32, f32)>);
+
 #[derive(Default)]
 struct Net {
-    drivers: Vec<(String, Outputs, Option<Family>)>,
+    drivers: Vec<Driver>,
     loads: Vec<(String, Family)>,
     pulls: usize,
     external: bool,
@@ -115,20 +118,22 @@ pub fn check(board: &Board, catalog: &Catalog, dirs: &PinDirections) -> Vec<Find
             let n = nets.entry(w).or_default();
             match &c.kind {
                 CompKind::Ic { part, family } => {
-                    let outs_kind = catalog.by_number(part).map_or(Outputs::Totem, |p| p.outputs);
+                    let pt = catalog.by_number(part);
+                    let outs_kind = pt.map_or(Outputs::Totem, |p| p.outputs);
+                    let drive = pt.and_then(|p| p.drive_in(family.code()));
                     let (ins, outs) = dirs.get(part).cloned().unwrap_or_default();
                     let names: Vec<&str> = name.split('+').collect();
                     let is_out = names.iter().any(|x| outs.contains(*x));
                     let is_in = names.iter().any(|x| ins.contains(*x));
                     if is_out {
-                        n.drivers.push((at.clone(), outs_kind, Some(*family)));
+                        n.drivers.push((at.clone(), outs_kind, Some(*family), drive));
                     }
                     if is_in {
                         n.loads.push((at, *family));
                     }
                 }
                 CompKind::Resistor => n.pulls += 1,
-                CompKind::Oscillator => n.drivers.push((at, Outputs::Totem, Some(Family::Hct))),
+                CompKind::Oscillator => n.drivers.push((at, Outputs::Totem, Some(Family::Hct), None)),
                 CompKind::Connector => {
                     if board.flat.inputs.iter().any(|(nm, _)| nm == name) {
                         n.external = true;
@@ -144,6 +149,23 @@ pub fn check(board: &Board, catalog: &Catalog, dirs: &PinDirections) -> Vec<Find
         }
     }
     let mut out = Vec::new();
+    for c in &board.comps {
+        if let CompKind::Ic { part, family } = &c.kind
+            && let Some(p) = catalog.by_number(part)
+            && !p.made_in(family.code())
+        {
+            out.push(Finding {
+                severity: Severity::Error,
+                net: c.reference.clone(),
+                message: format!(
+                    "{} is not made; {} comes in {}",
+                    c.value,
+                    p.number,
+                    p.families.join(", ")
+                ),
+            });
+        }
+    }
     for (w, n) in &nets {
         let name = board.flat.name(*w);
         let mut find = |severity, message: String| {
@@ -200,9 +222,13 @@ pub fn check(board: &Board, catalog: &Catalog, dirs: &PinDirections) -> Vec<Find
             find(Severity::Error, "open-collector outputs need a pull-up resistor".into());
         }
         // Fan-out and levels against the weakest driver.
-        for (at, kind, fam) in &n.drivers {
+        for (at, kind, fam, drive) in &n.drivers {
             let Some(fam) = fam else { continue };
-            let d = electrical(*fam);
+            let mut d = electrical(*fam);
+            if let Some((iol, ioh)) = drive {
+                d.iol = *iol;
+                d.ioh = *ioh;
+            }
             let il: f32 = n.loads.iter().map(|(_, f)| electrical(*f).iil).sum();
             let ih: f32 = n.loads.iter().map(|(_, f)| electrical(*f).iih).sum();
             if il > d.iol + 1e-6 {

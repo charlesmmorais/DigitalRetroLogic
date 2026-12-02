@@ -15,6 +15,12 @@
 # same nets there share a package.
 #
 #     outputs tristate|oc          the outputs' kind (default: totem pole)
+#     families LS HC HCT           the families it is made in (default: all
+#                                  three); building it in another is an error
+#     drive <family> iol=<mA> ioh=<mA>
+#                                  output currents where they differ from the
+#                                  family's (bus drivers)
+#     datasheet <url>              the data sheet the pinout was read from
 #
 # The number's `xx` is the family: 74LS00, 74HC00, 74HCT00. Pinouts are the
 # Texas Instruments data sheets'.
@@ -80,11 +86,17 @@ part 74xx125 DIP14 SN74LS125 "Quadruple bus buffer, three-state, enable low"
   pins 1:G1_N 2:A1 3:Y1 4:G2_N 5:A2 6:Y2 7:GND 8:Y3 9:A3 10:G3_N 11:Y4 12:A4 13:G4_N 14:VCC
   outputs tristate
   slot BUF A1>Y1|G1_N=0 A2>Y2|G2_N=0 A3>Y3|G3_N=0 A4>Y4|G4_N=0
+  drive LS iol=24 ioh=2.6
+  drive HC iol=6 ioh=6
+  drive HCT iol=6 ioh=6
 
 part 74xx126 DIP14 SN74LS126 "Quadruple bus buffer, three-state, enable high"
   pins 1:G1 2:A1 3:Y1 4:G2 5:A2 6:Y2 7:GND 8:Y3 9:A3 10:G3 11:Y4 12:A4 13:G4 14:VCC
   outputs tristate
   slot TRI A1,G1>Y1 A2,G2>Y2 A3,G3>Y3 A4,G4>Y4
+  drive LS iol=24 ioh=2.6
+  drive HC iol=6 ioh=6
+  drive HCT iol=6 ioh=6
 
 part 74xx138 DIP16 SN74LS138 "3-to-8 line decoder"
   pins 1:A 2:B 3:C 4:G2A_N 5:G2B_N 6:G1 7:Y7_N 8:GND 9:Y6_N 10:Y5_N 11:Y4_N 12:Y3_N 13:Y2_N 14:Y1_N 15:Y0_N 16:VCC
@@ -106,10 +118,16 @@ part 74xx175 DIP16 SN74LS175 "Quadruple D flip-flop with clear"
 part 74xx244 DIP20 SN74LS244 "Octal buffer, three-state"
   pins 1:G1_N 2:A1[0] 3:Y2[3] 4:A1[1] 5:Y2[2] 6:A1[2] 7:Y2[1] 8:A1[3] 9:Y2[0] 10:GND 11:A2[0] 12:Y1[3] 13:A2[1] 14:Y1[2] 15:A2[2] 16:Y1[1] 17:A2[3] 18:Y1[0] 19:G2_N 20:VCC
   outputs tristate
+  drive LS iol=24 ioh=15
+  drive HC iol=6 ioh=6
+  drive HCT iol=6 ioh=6
 
 part 74xx245 DIP20 SN74LS245 "Octal bus transceiver, three-state"
   pins 1:DIR 2:A_IN[0]+A_OUT[0] 3:A_IN[1]+A_OUT[1] 4:A_IN[2]+A_OUT[2] 5:A_IN[3]+A_OUT[3] 6:A_IN[4]+A_OUT[4] 7:A_IN[5]+A_OUT[5] 8:A_IN[6]+A_OUT[6] 9:A_IN[7]+A_OUT[7] 10:GND 11:B_IN[7]+B_OUT[7] 12:B_IN[6]+B_OUT[6] 13:B_IN[5]+B_OUT[5] 14:B_IN[4]+B_OUT[4] 15:B_IN[3]+B_OUT[3] 16:B_IN[2]+B_OUT[2] 17:B_IN[1]+B_OUT[1] 18:B_IN[0]+B_OUT[0] 19:G_N 20:VCC
   outputs tristate
+  drive LS iol=24 ioh=15
+  drive HC iol=6 ioh=6
+  drive HCT iol=6 ioh=6
 
 part 74xx273 DIP20 SN74LS273 "Octal D flip-flop with clear"
   pins 1:CLR_N 2:Q[0] 3:D[0] 4:D[1] 5:Q[1] 6:Q[2] 7:D[2] 8:D[3] 9:Q[3] 10:GND 11:CLK 12:Q[4] 13:D[4] 14:D[5] 15:Q[5] 16:Q[6] 17:D[6] 18:D[7] 19:Q[7] 20:VCC
@@ -121,12 +139,161 @@ part 74xx283 DIP16 SN74LS283 "4-bit binary full adder with fast carry"
 part 74xx367 DIP16 SN74LS367 "Hex buffer, three-state"
   pins 1:G1_N 2:A[0] 3:Y[0] 4:A[1] 5:Y[1] 6:A[2] 7:Y[2] 8:GND 9:Y[3] 10:A[3] 11:Y[4] 12:A[4] 13:Y[5] 14:A[5] 15:G2_N 16:VCC
   outputs tristate
+  drive LS iol=24 ioh=2.6
+  drive HC iol=6 ioh=6
+  drive HCT iol=6 ioh=6
 
 part 74xx373 DIP20 SN74LS373 "Octal transparent latch, three-state"
   pins 1:OE_N 2:Q[0] 3:D[0] 4:D[1] 5:Q[1] 6:Q[2] 7:D[2] 8:D[3] 9:Q[3] 10:GND 11:LE 12:Q[4] 13:D[4] 14:D[5] 15:Q[5] 16:Q[6] 17:D[6] 18:D[7] 19:Q[7] 20:VCC
   outputs tristate
   slot LATCH shared en=LE D[0]>Q[0] D[1]>Q[1] D[2]>Q[2] D[3]>Q[3] D[4]>Q[4] D[5]>Q[5] D[6]>Q[6] D[7]>Q[7] tie OE_N=0
+  drive LS iol=24 ioh=2.6
+  drive HC iol=6 ioh=6
+  drive HCT iol=6 ioh=6
 
 part 74xx374 DIP20 SN74LS374 "Octal D flip-flop, three-state"
   pins 1:OE_N 2:Q[0] 3:D[0] 4:D[1] 5:Q[1] 6:Q[2] 7:D[2] 8:D[3] 9:Q[3] 10:GND 11:CLK 12:Q[4] 13:D[4] 14:D[5] 15:Q[5] 16:Q[6] 17:D[6] 18:D[7] 19:Q[7] 20:VCC
   outputs tristate
+  drive LS iol=24 ioh=2.6
+  drive HC iol=6 ioh=6
+  drive HCT iol=6 ioh=6
+
+# ---- Batch 1 (pinouts from the TI data sheets linked) ----
+
+part 74xx03 DIP14 SN74LS03 "Quadruple 2-input NAND, open-collector outputs"
+  pins 1:A1 2:B1 3:Y1 4:A2 5:B2 6:Y2 7:GND 8:Y3 9:A3 10:B3 11:Y4 12:A4 13:B4 14:VCC
+  outputs oc
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls03.pdf
+
+part 74xx14 DIP14 SN74LS14 "Hex Schmitt-trigger inverter"
+  pins 1:A1 2:Y1 3:A2 4:Y2 5:A3 6:Y3 7:GND 8:Y4 9:A4 10:Y5 11:A5 12:Y6 13:A6 14:VCC
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls14.pdf
+
+part 74xx109 DIP16 SN74LS109 "Dual J-K(bar) flip-flop, rising edge, preset and clear"
+  pins 1:CLR1_N 2:J1 3:K1_N 4:CLK1 5:PRE1_N 6:Q1 7:Q1_N 8:GND 9:Q2_N 10:Q2 11:PRE2_N 12:CLK2 13:K2_N 14:J2 15:CLR2_N 16:VCC
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls109a.pdf
+
+part 74xx112 DIP16 SN74LS112 "Dual J-K flip-flop, falling edge, preset and clear"
+  pins 1:CLK1 2:K1 3:J1 4:PRE1_N 5:Q1 6:Q1_N 7:Q2_N 8:GND 9:Q2 10:PRE2_N 11:J2 12:K2 13:CLK2 14:CLR2_N 15:CLR1_N 16:VCC
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls112a.pdf
+
+part 74xx174 DIP16 SN74LS174 "Hex D flip-flop with clear"
+  pins 1:CLR_N 2:Q[0] 3:D[0] 4:D[1] 5:Q[1] 6:D[2] 7:Q[2] 8:GND 9:CLK 10:Q[3] 11:D[3] 12:Q[4] 13:D[4] 14:D[5] 15:Q[5] 16:VCC
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls174.pdf
+
+part 74xx377 DIP20 SN74LS377 "Octal D flip-flop with enable"
+  pins 1:G_N 2:Q[0] 3:D[0] 4:D[1] 5:Q[1] 6:Q[2] 7:D[2] 8:D[3] 9:Q[3] 10:GND 11:CLK 12:Q[4] 13:D[4] 14:D[5] 15:Q[5] 16:Q[6] 17:D[6] 18:D[7] 19:Q[7] 20:VCC
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls377.pdf
+
+part 74xx164 DIP14 SN74LS164 "8-bit serial-in, parallel-out shift register"
+  pins 1:A 2:B 3:Q[0] 4:Q[1] 5:Q[2] 6:Q[3] 7:GND 8:CLK 9:CLR_N 10:Q[4] 11:Q[5] 12:Q[6] 13:Q[7] 14:VCC
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls164.pdf
+
+part 74xx165 DIP16 SN74LS165 "8-bit parallel-load shift register"
+  pins 1:SH_LD_N 2:CLK 3:D[4] 4:D[5] 5:D[6] 6:D[7] 7:QH_N 8:GND 9:QH 10:SER 11:D[0] 12:D[1] 13:D[2] 14:D[3] 15:CLK_INH 16:VCC
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls165a.pdf
+
+part 74xx194 DIP16 SN74LS194 "4-bit bidirectional universal shift register"
+  pins 1:CLR_N 2:SR 3:D[0] 4:D[1] 5:D[2] 6:D[3] 7:SL 8:GND 9:S0 10:S1 11:CLK 12:Q[3] 13:Q[2] 14:Q[1] 15:Q[0] 16:VCC
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls194a.pdf
+
+part 74xx595 DIP16 SN74LS595 "8-bit shift register with output latches, three-state"
+  pins 1:Q[1] 2:Q[2] 3:Q[3] 4:Q[4] 5:Q[5] 6:Q[6] 7:Q[7] 8:GND 9:QH2 10:SRCLR_N 11:SRCK 12:RCK 13:G_N 14:SER 15:Q[0] 16:VCC
+  outputs tristate
+  drive LS iol=24 ioh=2.6
+  drive HC iol=6 ioh=6
+  drive HCT iol=6 ioh=6
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls595.pdf
+
+part 74xx90 DIP14 SN74LS90 "Decade counter (divide by 2 and by 5)"
+  pins 1:CKB 2:R0_1 3:R0_2 4:NC 5:VCC 6:R9_1 7:R9_2 8:QC 9:QB 10:GND 11:QD 12:QA 13:NC 14:CKA
+  families LS
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls90.pdf
+
+part 74xx93 DIP14 SN74LS93 "4-bit binary counter (divide by 2 and by 8)"
+  pins 1:CKB 2:R0_1 3:R0_2 4:NC 5:VCC 6:NC 7:NC 8:QC 9:QB 10:GND 11:QD 12:QA 13:NC 14:CKA
+  families LS
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls90.pdf
+
+part 74xx163 DIP16 SN74LS163 "Synchronous 4-bit binary counter, synchronous clear"
+  pins 1:CLR_N 2:CLK 3:D[0] 4:D[1] 5:D[2] 6:D[3] 7:ENP 8:GND 9:LOAD_N 10:ENT 11:Q[3] 12:Q[2] 13:Q[1] 14:Q[0] 15:RCO 16:VCC
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls161a.pdf
+
+part 74xx191 DIP16 SN74LS191 "Synchronous 4-bit up/down binary counter"
+  pins 1:D[1] 2:Q[1] 3:Q[0] 4:CTEN_N 5:DU 6:Q[2] 7:Q[3] 8:GND 9:D[3] 10:D[2] 11:LOAD_N 12:MAXMIN 13:RCO_N 14:CLK 15:D[0] 16:VCC
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls191.pdf
+
+part 74xx193 DIP16 SN74LS193 "Synchronous 4-bit up/down binary counter, dual clock"
+  pins 1:D[1] 2:Q[1] 3:Q[0] 4:DOWN 5:UP 6:Q[2] 7:Q[3] 8:GND 9:D[3] 10:D[2] 11:LOAD_N 12:CO_N 13:BO_N 14:CLR 15:D[0] 16:VCC
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls193.pdf
+
+part 74xx393 DIP14 SN74LS393 "Dual 4-bit binary counter"
+  pins 1:A1 2:CLR1 3:Q1[0] 4:Q1[1] 5:Q1[2] 6:Q1[3] 7:GND 8:Q2[3] 9:Q2[2] 10:Q2[1] 11:Q2[0] 12:CLR2 13:A2 14:VCC
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls393.pdf
+
+part 74xx151 DIP16 SN74LS151 "8-to-1 data selector"
+  pins 1:D[3] 2:D[2] 3:D[1] 4:D[0] 5:Y 6:W 7:G_N 8:GND 9:C 10:B 11:A 12:D[7] 13:D[6] 14:D[5] 15:D[4] 16:VCC
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls151.pdf
+
+part 74xx153 DIP16 SN74LS153 "Dual 4-to-1 data selector"
+  pins 1:G1_N 2:B 3:C1[3] 4:C1[2] 5:C1[1] 6:C1[0] 7:Y1 8:GND 9:Y2 10:C2[0] 11:C2[1] 12:C2[2] 13:C2[3] 14:A 15:G2_N 16:VCC
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls153.pdf
+
+part 74xx257 DIP16 SN74LS257 "Quadruple 2-to-1 data selector, three-state"
+  pins 1:S 2:A[0] 3:B[0] 4:Y[0] 5:A[1] 6:B[1] 7:Y[1] 8:GND 9:Y[2] 10:B[2] 11:A[2] 12:Y[3] 13:B[3] 14:A[3] 15:G_N 16:VCC
+  outputs tristate
+  drive LS iol=24 ioh=2.6
+  drive HC iol=6 ioh=6
+  drive HCT iol=6 ioh=6
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls257b.pdf
+
+part 74xx42 DIP16 SN74LS42 "BCD-to-decimal decoder"
+  pins 1:Y_N[0] 2:Y_N[1] 3:Y_N[2] 4:Y_N[3] 5:Y_N[4] 6:Y_N[5] 7:Y_N[6] 8:GND 9:Y_N[7] 10:Y_N[8] 11:Y_N[9] 12:D 13:C 14:B 15:A 16:VCC
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls42.pdf
+
+part 74xx139 DIP16 SN74LS139 "Dual 2-to-4 decoder"
+  pins 1:G1_N 2:A1 3:B1 4:Y1_N[0] 5:Y1_N[1] 6:Y1_N[2] 7:Y1_N[3] 8:GND 9:Y2_N[3] 10:Y2_N[2] 11:Y2_N[1] 12:Y2_N[0] 13:B2 14:A2 15:G2_N 16:VCC
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls139a.pdf
+
+part 74xx148 DIP16 SN74LS148 "8-to-3 priority encoder"
+  pins 1:I_N[4] 2:I_N[5] 3:I_N[6] 4:I_N[7] 5:EI_N 6:A_N[2] 7:A_N[1] 8:GND 9:A_N[0] 10:I_N[0] 11:I_N[1] 12:I_N[2] 13:I_N[3] 14:GS_N 15:EO_N 16:VCC
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls148.pdf
+
+part 74xx85 DIP16 SN74LS85 "4-bit magnitude comparator"
+  pins 1:B[3] 2:ALTB_IN 3:AEQB_IN 4:AGTB_IN 5:AGTB 6:AEQB 7:ALTB 8:GND 9:B[0] 10:A[0] 11:B[1] 12:A[1] 13:A[2] 14:B[2] 15:A[3] 16:VCC
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls85.pdf
+
+part 74xx688 DIP20 SN74LS688 "8-bit identity comparator"
+  pins 1:G_N 2:P[0] 3:Q[0] 4:P[1] 5:Q[1] 6:P[2] 7:Q[2] 8:P[3] 9:Q[3] 10:GND 11:P[4] 12:Q[4] 13:P[5] 14:Q[5] 15:P[6] 16:Q[6] 17:P[7] 18:Q[7] 19:PEQ_N 20:VCC
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls688.pdf
+
+# The A=B output (pin 14) is open collector; give it a pull-up.
+part 74xx181 DIP24 SN74LS181 "4-bit ALU / function generator"
+  pins 1:B[0] 2:A[0] 3:S[3] 4:S[2] 5:S[1] 6:S[0] 7:CN 8:M 9:F[0] 10:F[1] 11:F[2] 12:GND 13:F[3] 14:AEQB 15:P_N 16:CN4 17:G_N 18:B[3] 19:A[3] 20:B[2] 21:A[2] 22:B[1] 23:A[1] 24:VCC
+  families LS
+  datasheet https://www.ti.com/lit/ds/symlink/sn54ls181.pdf
+
+part 74xx670 DIP16 SN74LS670 "4-by-4 register file, three-state"
+  pins 1:D[1] 2:D[2] 3:D[3] 4:RB 5:RA 6:Q[3] 7:Q[2] 8:GND 9:Q[1] 10:Q[0] 11:GR_N 12:GW_N 13:WB 14:WA 15:D[0] 16:VCC
+  outputs tristate
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls670.pdf
+
+part 74xx240 DIP20 SN74LS240 "Octal inverting buffer, three-state"
+  pins 1:G1_N 2:A1[0] 3:Y2[3] 4:A1[1] 5:Y2[2] 6:A1[2] 7:Y2[1] 8:A1[3] 9:Y2[0] 10:GND 11:A2[0] 12:Y1[3] 13:A2[1] 14:Y1[2] 15:A2[2] 16:Y1[1] 17:A2[3] 18:Y1[0] 19:G2_N 20:VCC
+  outputs tristate
+  drive LS iol=24 ioh=15
+  drive HC iol=6 ioh=6
+  drive HCT iol=6 ioh=6
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls240.pdf
+
+part 74xx541 DIP20 SN74LS541 "Octal buffer, three-state, flow-through pinout"
+  pins 1:G1_N 2:A[0] 3:A[1] 4:A[2] 5:A[3] 6:A[4] 7:A[5] 8:A[6] 9:A[7] 10:GND 11:Y[7] 12:Y[6] 13:Y[5] 14:Y[4] 15:Y[3] 16:Y[2] 17:Y[1] 18:Y[0] 19:G2_N 20:VCC
+  outputs tristate
+  drive LS iol=24 ioh=15
+  drive HC iol=6 ioh=6
+  drive HCT iol=6 ioh=6
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls541.pdf
+
+part 74xx280 DIP14 SN74LS280 "9-bit odd/even parity generator"
+  pins 1:D[6] 2:D[7] 3:NC 4:D[8] 5:EVEN 6:ODD 7:GND 8:D[0] 9:D[1] 10:D[2] 11:D[3] 12:D[4] 13:D[5] 14:VCC
+  datasheet https://www.ti.com/lit/ds/symlink/sn74ls280.pdf

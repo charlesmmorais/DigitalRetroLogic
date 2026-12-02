@@ -40,7 +40,7 @@ pub struct Slot {
 }
 
 /// A physical part.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Part {
     /// Number with `xx` for the family: `74xx00`.
     pub number: String,
@@ -57,12 +57,34 @@ pub struct Part {
     pub outputs: Outputs,
     /// Gate slots, for packing loose gates.
     pub slots: Vec<Slot>,
+    /// The families it is made in (`LS`, `HC`, `HCT`); all three unless
+    /// a `families` line says otherwise.
+    pub families: Vec<String>,
+    /// Output currents that differ from the family's (bus drivers): family,
+    /// IOL and IOH in mA.
+    pub drive: Vec<(String, f32, f32)>,
+    /// Where its data sheet is.
+    pub datasheet: Option<String>,
 }
 
 impl Part {
     /// The number in a family: `74LS00`.
     pub fn number_in(&self, family: &str) -> String {
         self.number.replacen("xx", family, 1)
+    }
+
+    /// Whether it is made in `family`.
+    pub fn made_in(&self, family: &str) -> bool {
+        self.families.iter().any(|f| f.eq_ignore_ascii_case(family))
+    }
+
+    /// Its output currents in `family` (IOL, IOH in mA), when they differ
+    /// from the family's.
+    pub fn drive_in(&self, family: &str) -> Option<(f32, f32)> {
+        self.drive
+            .iter()
+            .find(|d| d.0.eq_ignore_ascii_case(family))
+            .map(|d| (d.1, d.2))
     }
 
     /// Number of pins.
@@ -80,7 +102,7 @@ impl Part {
 }
 
 /// The catalog.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Catalog {
     /// Parts, in file order.
     pub parts: Vec<Part>,
@@ -126,6 +148,9 @@ impl Catalog {
                         pins: Vec::new(),
                         outputs: Outputs::Totem,
                         slots: Vec::new(),
+                        families: ["LS", "HC", "HCT"].map(String::from).to_vec(),
+                        drive: Vec::new(),
+                        datasheet: None,
                     });
                 }
                 "pins" => {
@@ -135,6 +160,29 @@ impl Catalog {
                         let n: u32 = n.parse().map_err(|_| err(&format!("bad pin number '{t}'")))?;
                         p.pins.push((n, names.split('+').map(str::to_string).collect()));
                     }
+                }
+                "families" => {
+                    let p = parts.last_mut().ok_or_else(|| err("families before a part"))?;
+                    p.families = rest.split_whitespace().map(str::to_ascii_uppercase).collect();
+                }
+                "drive" => {
+                    let p = parts.last_mut().ok_or_else(|| err("drive before a part"))?;
+                    let usage = "drive <family> iol=<mA> ioh=<mA>";
+                    let f: Vec<&str> = rest.split_whitespace().collect();
+                    let [fam, iol, ioh] = f[..] else {
+                        return Err(err(usage));
+                    };
+                    let num = |t: &str, k: &str| {
+                        t.strip_prefix(k)
+                            .and_then(|v| v.parse::<f32>().ok())
+                            .ok_or_else(|| err(usage))
+                    };
+                    p.drive
+                        .push((fam.to_ascii_uppercase(), num(iol, "iol=")?, num(ioh, "ioh=")?));
+                }
+                "datasheet" => {
+                    let p = parts.last_mut().ok_or_else(|| err("datasheet before a part"))?;
+                    p.datasheet = Some(rest.to_string());
                 }
                 "outputs" => {
                     let p = parts.last_mut().ok_or_else(|| err("outputs before a part"))?;

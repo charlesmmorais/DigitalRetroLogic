@@ -323,8 +323,10 @@ drl table examples/logisim/half_adder.circ MAIN
 `drl hw` turns a design into a board of real 74-series ICs. The 74LS chips
 of `library/ttl74.drl` that a design places (`SN74LS161`, `SN74LS245`...)
 stay whole; loose gates, flip-flops, multiplexers, latches and buffers are
-packed into the packages of `library/ic74.txt` (DIP pinouts, which gates
-share a clock or select pin, which pins are tied). Flip-flops on one
+packed into the packages of `library/ic74.txt` (57 parts: DIP pinouts
+read from the TI data sheets, linked there; which gates share a clock or
+select pin, which pins are tied; the families each is made in; the output
+currents of bus drivers). Flip-flops on one
 clock fill 74x273s, a remainder of one or two goes into 74x74s; unused
 gate inputs are grounded. The board gets a 100 nF capacitor per IC, a
 resistor per pull-up, an oscillator per clock and a header (J1) with the

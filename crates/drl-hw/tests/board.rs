@@ -208,3 +208,32 @@ end
         b.findings
     );
 }
+
+#[test]
+fn a_part_not_made_in_the_family_is_an_error() {
+    let src = "
+chip DEC
+  in  CK
+  out QA, QB, QC, QD
+  u = SN74LS90(CK, u.QA, 0, 0, 0, 0)
+  QA = u.QA
+  QB = u.QB
+  QC = u.QC
+  QD = u.QD
+end
+";
+    let opts = Options {
+        family: Family::Hc,
+        ..Options::default()
+    };
+    let b = build(&lib(src), "DEC", &opts).expect("build");
+    assert!(
+        b.findings
+            .iter()
+            .any(|f| f.severity == Severity::Error && f.message.contains("74HC90 is not made")),
+        "{:?}",
+        b.findings
+    );
+    let b = build(&lib(src), "DEC", &Options::default()).expect("build");
+    assert!(b.findings.iter().all(|f| !f.message.contains("not made")));
+}
