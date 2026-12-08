@@ -382,6 +382,13 @@ are listed as not built.
 | `drl-mcp` | MCP server for AI models |
 | `drl-app` | egui app: the circuit editor; the Altair, IMSAI 8080, PDP-8/E and Apple I with their panels and terminals; the logic analyzer |
 
+## Download
+
+Ready-made builds of the app, `drl` and `drl-mcp` for Windows, Linux and
+macOS are on the [releases page](https://github.com/charlesmmorais/DigitalRetroLogic/releases).
+Each archive also has `library/` and `examples/`. The binaries are not
+signed; the release notes say how to start them the first time.
+
 ## Build
 
 ```bash
@@ -392,6 +399,12 @@ cargo test --workspace
 ```
 
 All crates are `#![forbid(unsafe_code)]`.
+
+A release is made by pushing a tag with the workspace version
+(`git tag v0.1.0 && git push origin v0.1.0`): the Release workflow tests
+the workspace, builds the archives on each system and publishes them with
+the notes of `docs/releases/<tag>.md`. Run it by hand from the Actions tab
+to build the archives without publishing.
 
 On Windows a running `.exe` cannot be overwritten: close it, or rename it
 (for example to `drl-mcp.old-HHMMSS.exe`) before rebuilding.
